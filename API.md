@@ -32,33 +32,42 @@
 
 ## 3. Users & Profiles — `users.routes.ts`
 
-| Method + Path | Roles | Purpose |
-|---|---|---|
-| GET `/users/:id` | ✱ | Profile: info, published posts, team projects, lineage stats, skills (derived from post tags) |
-| PATCH `/users/me` | S, F, AL | Bio, avatar |
-| GET `/users/search?q=` | S, F | Name/email search for team mentions + room invites |
-| POST / DELETE `/users/:id/follow` | S | Follow / unfollow |
-| GET `/users/me/saved` | ✱ | Saved posts (owner only) |
+| Method + Path | Roles | Status | Purpose |
+|---|---|---|---|
+| GET `/users/:id` | ✱ | built | `{ profile, posts, teamProjects, drafts }` (FR-PROFILE-01 / FR-TEAM-03). `drafts` is a separate list and is **empty unless you are looking at your own profile**. Lineage stats and derived skills wait for Phase 2 |
+| PATCH `/users/me` | S, F, AL | built | Bio and avatar only. Admins are excluded — an admin account is an operational identity with no profile to keep |
+| GET `/users/search?q=` | ✱ | built | Prefix search over name and email for the team-invite picker. **Students only in the results** (nobody else can be on a team), ≤10 rows, `%` and `_` escaped so a query cannot become a wildcard |
+| POST / DELETE `/users/:id/follow` | S | not built | Phase 7 (P2) |
+| GET `/users/me/saved` | ✱ | not built | Needs `saves` — Phase 2 |
 
 ## 4. Posts — `posts.routes.ts`
 
-| Method + Path | Roles | Purpose |
-|---|---|---|
-| POST `/posts` | S | Create draft |
-| GET `/posts/:slugOrId` | ✱ | Detail incl. team, parent + rationale, mini lineage, grade badge |
-| PATCH `/posts/:id` | S (author/team) | Edit — 409 if `submitted`/`graded` |
-| DELETE `/posts/:id` | S (author), AD | 409 if submitted/graded (admin override allowed) |
-| POST `/posts/:id/publish` / `/posts/:id/unpublish` | S (author) | Draft ↔ Published |
-| POST `/posts/:id/submit` | S (author) | → Submitted; freezes demo URL; enqueues grading |
-| POST `/posts/:id/withdraw` | S (author) | Submitted → Draft; frozen_demo_url kept |
-| POST `/posts/:id/fork` | S | Rationale ≥50 chars required → new draft with `parent_post_id` |
-| GET `/posts/:id/readiness` | S (author) | Checklist state (draft only, informational, FR-POST-08) |
-| POST / DELETE `/posts/:id/upvote` | ✱ | Toggle |
-| POST / DELETE `/posts/:id/save` | ✱ | Bookmark |
-| GET `/posts/:id/comments` · POST `/posts/:id/comments` | ✱ | One-level reply nesting enforced |
-| DELETE `/comments/:id` | author, post owner, F | Per FR-SOCIAL-04 |
-| POST `/posts/:id/team` | S (author) | Invite teammate |
-| POST `/team-invites/:id/respond` | S | accept / decline |
+Writes are `student`-only at the middleware: faculty and alumni never author posts (SRS §3.2).
+Reads are open to any authenticated account. Authorship is a per-row fact the service checks —
+it is never a role check (Hard Rule 6).
+
+| Method + Path | Roles | Status | Purpose |
+|---|---|---|---|
+| POST `/posts` | S | built | Create draft. Slug is generated here and **frozen** (FR-POST-06) |
+| GET `/posts/:slugOrId` | ✱ | built | Detail incl. accepted team, `canEdit`, and a `parent` block that is always null until Phase 2. An unpublished post is visible to its author and accepted team only — **404, not 403**, so a stranger cannot learn the slug exists. `frozenDemoUrl` and `pendingTeam` are author-only fields |
+| PATCH `/posts/:id` | S (author) | built | Edit — 409 `POST_NOT_EDITABLE` if `submitted`/`graded`. `parentPostId` and `slug` are not accepted |
+| DELETE `/posts/:id` | S (author) | built | 409 `POST_NOT_DELETABLE` if submitted/graded. The admin override in the original spec is **not built** — admins do account management only |
+| POST `/posts/:id/publish` / `/posts/:id/unpublish` | S (author) | built | Draft ↔ Published. First publish stamps `published_at` and notifies the accepted team |
+| POST `/posts/:id/submit` | S (author) | built | Published → Submitted; copies `demo_url` → `frozen_demo_url` **only if it is still null**; locks editing. The grading enqueue is Phase 3 (TODO in the service) |
+| POST `/posts/:id/withdraw` | S (author) | built | Submitted → Draft; `frozen_demo_url` kept |
+| GET `/posts/:id/readiness` | S (author) | built | Checklist state (draft only, informational, never blocking — FR-POST-08) |
+| POST `/posts/:id/team` | S (author) | built | Invite a teammate by `{ email }` or `{ userId }` → `{ inviteId }`. 409 `ALREADY_ON_TEAM`, 409 if the post is locked |
+| DELETE `/posts/:id/team/:userId` | S (author, or self) | built | Remove a teammate or withdraw a pending invite; removing yourself is "leave the team" |
+| GET `/team-invites` | S | built | The caller's own pending team invites, with post and inviter names |
+| POST `/team-invites/:id/respond` | S (invitee) | built | `{ action: 'accept' \| 'decline' }` → `{ postSlug }`. Accepting notifies the author; **declining notifies nobody** |
+| POST `/posts/:id/submit` → grading queue | S | not built | Phase 3 |
+| POST `/posts/:id/fork` | S | not built | Phase 2 — the columns exist, the endpoint does not |
+| POST / DELETE `/posts/:id/upvote` · `/save` | ✱ | not built | Phase 2. `upvote_count` / `comment_count` are already on the card DTO and read 0 |
+| GET / POST `/posts/:id/comments` · DELETE `/comments/:id` | ✱ | not built | Phase 2 |
+
+An illegal edge (say `draft → submitted`) is 409 `INVALID_STATUS_TRANSITION`; a non-author acting on
+a post is 403 `NOT_POST_AUTHOR`. The transition table in `posts.service.ts` is the only place
+`status` is assigned.
 
 ## 5. Lineage — `lineage.routes.ts`
 
@@ -68,10 +77,18 @@
 
 ## 6. Feed — `feed.routes.ts`
 
-| Method + Path | Roles | Purpose |
-|---|---|---|
-| GET `/feed?mode=for-you\|department\|discover\|trending\|latest` | ✱ | Redis-ranked, 20/page; filters: `department, projectType, techStack, domain, semester, batchYear` |
-| GET `/feed/seniors` | S | "From Your Seniors" pinned section (FR-FEED-05) |
+| Method + Path | Roles | Status | Purpose |
+|---|---|---|---|
+| GET `/feed?mode=latest&cursor=&limit=` | ✱ | built | Publicly visible posts — `published`, `submitted` and `graded`, because submitting for grading must not make a project vanish from the archive — `ORDER BY published_at DESC, id DESC`, 20/page (FR-FEED-04) |
+| GET `/feed?mode=for-you\|department\|discover\|trending` | ✱ | not built | 409 `FEED_MODE_UNAVAILABLE` — the enum accepts all five modes so Phase 2 widens a value, not a shape |
+| Filters: `department, projectType, techStack, domain, semester, batchYear` | ✱ | not built | Phase 2, with the ranked modes |
+| GET `/feed/seniors` | S | not built | FR-FEED-05, Phase 2 |
+
+**The cursor is keyset, not OFFSET.** It is a base64url `publishedAt|id` pair, and the query asks for
+`published_at < c.publishedAt OR (published_at = c.publishedAt AND id < c.id)`. OFFSET paging over a
+feed that grows while you scroll silently repeats and skips rows at every page boundary; there is a
+test that seeds 25 posts and asserts neither happens. Drafts are never in the feed at all — they
+reach their author through the profile.
 
 ## 7. Grading & Faculty — `grading.routes.ts`, `faculty.routes.ts`
 
@@ -145,8 +162,10 @@ costs a few seconds of stale world, never a wrong outcome.
 | POST `/notifications/read` | ✱ | built | Marks all of the caller's unread notifications read |
 
 Kinds so far: `room_invite`, `room_invite_accepted`, `room_member_removed`, `room_deleted`,
-`room_ownership_transferred`. Pending invites are actionable and are read from `GET /invites`, not
-from this feed — the bell renders both.
+`room_ownership_transferred`, `team_invite`, `team_invite_accepted`, `post_published`. Pending
+invites are actionable and are read from `GET /invites` and `GET /team-invites`, not from this feed —
+the bell renders both, and suppresses the passive copy of an invitation while it is still answerable
+so it does not appear twice.
 
 ## 11. Admin — `admin.routes.ts`
 

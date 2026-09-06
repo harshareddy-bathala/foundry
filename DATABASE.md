@@ -21,7 +21,7 @@
 | `user_role` | `student`, `faculty`, `alumni`, `admin` |
 | `post_status` | `draft`, `published`, `submitted`, `graded` |
 | `project_type` | `weekend`, `mini`, `final_year` |
-| `domain_tag` | `education`, `healthcare`, `fintech`, `logistics`, `government`, `social`, `productivity`, `other` |
+| `domain_tag` | `Education`, `Healthcare`, `Fintech`, `Logistics`, `Government`, `Social`, `Productivity`, `Other` — **capitalised**, and shared by `posts.domain` and `rooms.domain_tag`. The canonical copy is `packages/protocol/src/events.ts` (the wire contract); this doc listed them lowercase until 2026-09-06, which was wrong. |
 | `grade_status` | `pending`, `approved`, `modified`, `manual`, `failed` |
 | `idea_type` | `open_idea`, `feature_request` |
 | `idea_status` | `open`, `claimed`, `built`, `stale`, `dismissed` |
@@ -67,17 +67,23 @@
 | status | post_status NOT NULL default `draft` | state machine enforced in service layer |
 | department | text NOT NULL | |
 | semester_built | int NOT NULL | |
-| domain | domain_tag | optional |
+| domain | domain_tag | optional; reuses the shared `domain_tag` enum (capitalised values — see Enums above) |
 | tech_stack | text[] NOT NULL default '{}' | predefined list + free-form |
 | github_url / demo_url / demo_video_url / cover_image_url | text | all optional |
-| frozen_demo_url | text | written once on first Submit; never updated after (FR-POST-05) |
+| frozen_demo_url | text | written once on first Submit; never updated after (FR-POST-05). A withdraw keeps it |
+| published_at | timestamptz | NULL until first publish. **The Latest feed orders on this, not `created_at`** — a project drafted in March and published in July belongs at the top of the feed, not buried in March |
 | parent_post_id | uuid FK → posts (self) | **immutable after insert**; `ON DELETE SET NULL`; nullable = root post |
 | fork_rationale | text | required ≥50 chars when parent_post_id set (FR-LINEAGE-01) |
 | fork_count | int default 0 | denormalised counter, maintained in fork service transaction |
 | upvote_count / comment_count | int default 0 | denormalised, maintained transactionally |
 | created_at / updated_at | timestamptz | |
 
-Indexes: `(status, created_at desc)`, `(department)`, `(parent_post_id)`, `(author_id)`, GIN on `tech_stack`.
+Indexes: `(status, published_at desc)`, `(author_id)`, `(department)`, `(parent_post_id)`, GIN on `tech_stack`.
+
+The composite index is on `published_at`, not `created_at`, because that is the feed's only ordering.
+`parent_post_id`, `fork_rationale`, `fork_count`, `upvote_count` and `comment_count` exist as columns
+from migration `0007` but nothing writes them yet — lineage and social are Phase 2. They were created
+early so `posts` needs one migration rather than three.
 
 ### post_embeddings
 | Column | Type | Notes |
@@ -122,7 +128,13 @@ id, post_id FK cascade, user_id FK cascade, created_at. `UNIQUE(post_id, user_id
 id, follower_id FK, following_id FK, created_at. `UNIQUE(follower_id, following_id)`, `CHECK (follower_id <> following_id)`.
 
 ### team_members
-id, post_id FK cascade, user_id FK, status team_status default `pending`, created_at. `UNIQUE(post_id, user_id)`.
+id, post_id FK cascade, user_id FK cascade, status team_status default `pending`, created_at, responded_at.
+`UNIQUE(post_id, user_id)` plus `(user_id, status)` for the invitee's own pending list.
+
+The unique index is **not partial**, unlike `room_invites`' `WHERE status = 'pending'`: a declined
+invitation is a standing answer, and re-asking is a conversation to have in person rather than a
+button to press again. Only `accepted` rows are ever returned by any DTO (FR-TEAM-02) — pending and
+declined invitations are visible to the invitee alone.
 
 ### ideas
 | Column | Type | Notes |
@@ -237,7 +249,21 @@ Everything else: Drizzle. No exceptions.
 
 ## 4. Seed Data (`packages/db/src/seed.ts`)
 
-- Default rubric (Code Quality / Documentation / Technical Complexity / Originality / Working Demo, 20 pts each)
-- Departments + predefined tech-stack tag list
-- Admin account (credentials from env)
-- Dev-only: ~20 fake students, ~40 posts with a 3-generation fork chain, 2 rooms — behind `SEED_DEMO_DATA=true`
+`pnpm db:seed` creates **only** the admin account from `ADMIN_EMAIL`/`ADMIN_PASSWORD` (FR-AUTH-05 —
+privileged accounts are never self-registered). It is safe against any database, production included.
+
+`pnpm db:seed --demo` (or `SEED_DEMO_DATA=true`) additionally seeds the demo archive from
+`seed-demo.ts` — 6 accounts (4 students, 1 faculty, 1 alumni, all sharing one password from
+`DEMO_PASSWORD`, default `correct-horse-battery`), 8 projects across 5 published / 1 submitted /
+2 draft, and 4 team rows including one still pending. Two published posts deliberately share a
+publish day so the feed cursor's id tiebreak is exercised by real data rather than only by a test.
+
+It runs in **one transaction** and every insert is conflict-tolerant, so re-running it is a no-op
+and a half-seeded database converges instead of crashing on the row it already has.
+
+Not seeded yet, and listed here because the earlier version of this section promised them:
+
+- Default rubric (Code Quality / Documentation / Technical Complexity / Originality / Working Demo,
+  20 pts each) — Phase 3, with `rubrics`
+- A 3-generation fork chain — Phase 2, with forking
+- Demo rooms — the rooms track seeds its own

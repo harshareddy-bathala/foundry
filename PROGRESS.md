@@ -2,9 +2,75 @@
 
 > Living status tracker. Update in the same PR as the work. `ROADMAP.md` is the plan; this is reality. AI assistants: read this to know what exists before writing code that depends on it.
 
-**Last updated:** 2026-07-28
+**Last updated:** 2026-09-06
 
 ## Current State
+
+**Phase 1 — the archive exists (2026-09-06).** Until now a student could log in,
+walk around a 2D world with their team and chat, but could not post a project —
+the home route rendered a placeholder that said the feed "lands in Phase 1", and
+there was no `posts` table. There is now: **create a project → publish it →
+invite teammates → it appears in the Latest feed and on your profile.** Rooms
+code was not touched.
+
+*One migration, not three.* `0007` adds `posts`, `team_members` and three enums,
+and creates the columns Phase 2 and 3 will fill — `parent_post_id`,
+`fork_rationale`, `fork_count`, `upvote_count`, `comment_count` — as dead
+columns today. Writing them later would mean two more migrations on the archive's
+central table for no gain. `domain_tag` is **reused**, not redefined: `schema.ts`
+already declared it (capitalised) for rooms, and a second definition fails the
+migration. `DATABASE.md` had it lowercase; the doc was wrong and is corrected.
+
+*The state machine is a table, and it is the only thing that assigns `status`.*
+Four student edges — publish, unpublish, submit, withdraw — with the sharp cases
+named and tested rather than commented: `frozen_demo_url` is written **only when
+it is still null**, so a second submit never overwrites the evidence trail and a
+withdraw never clears it (FR-POST-05); edit and delete are refused on
+`submitted`/`graded` by *state*, not merely by ownership; `parent_post_id` is
+rejected by update entirely. The grading enqueue is a marked Phase 3 TODO, not a
+stub that pretends.
+
+*The feed pages on a keyset cursor, not OFFSET.* A base64url `published_at|id`
+pair, ordered `published_at DESC, id DESC`. OFFSET over a feed that grows while
+you scroll repeats and skips rows at every page boundary; a test seeds 25 posts
+and walks the pages asserting neither happens. It orders on `published_at`
+because a project drafted in March and published in July belongs at the top, not
+buried in March. The four ranked modes are accepted by the schema and answered
+`409 FEED_MODE_UNAVAILABLE`, so Phase 2 widens a value rather than a shape.
+
+*Slugs are frozen at creation* (FR-POST-06) — a shareable link that changes when
+someone edits a title is not shareable — and collisions are resolved by retrying
+on the unique violation rather than pre-checking, because two students posting
+"Smart Attendance System" in the same second must both succeed.
+
+*Only accepted teammates are ever visible* (FR-TEAM-02). Pending and declined
+invitations are visible to the invitee alone, and to the author only as a
+"pending" list on their own draft. Declining notifies nobody, matching the
+room-invite precedent. The unique index is deliberately **not** partial, unlike
+`room_invites`: a declined invitation is a standing answer.
+
+*Verification.* 333 tests green across the workspace (132 API — including real
+Postgres integration suites for posts, teams, feed, users and an extended RBAC
+matrix — 112 room-server, 50 maps, 27 web, 12 protocol), lint/typecheck clean,
+web build clean, and the whole path driven in a browser against the running
+stack: register → create → publish → feed → detail → profile.
+
+**The Foundry design system, adopted properly (2026-09-06).** ADR-010's token
+extraction turned out to be faithful — the palette matches the visual prototype
+hex for hex in both themes and the fonts are identical — so this was a
+refinement, not a redesign. Four things were genuinely wrong: the **light theme
+sat one step dark** (page `#f1ece3`, cards `#faf8f4`, no white anywhere — it read
+as "dimmed", not "light"), **every button should be a pill** and ours shared the
+12px card radius, `--radius-control`/`--radius-pill`/`--shadow-lift` and a 15px
+root did not exist, and `--danger` was a different red in both themes. Added with
+them: the prototype's two micro-interactions (`card-lift`, `press`), both
+neutralised under `prefers-reduced-motion`; card-shaped feed skeletons rather
+than spinners; empty states that carry the action that resolves them; and a
+375px pass across every Phase 1 page. `--radius-card` deliberately stayed at 12px
+— it is load-bearing across the shipped rooms UI, and widening a shared token
+would have silently restyled a feature nobody asked to change. A **theme toggle**
+landed with it, in a new avatar menu: the light palette shipped in Phase 0 and
+nothing in the app could reach it, so half the design system was dead code.
 
 **Rooms R8 — AV, run for the first time (2026-07-28).** The line above this
 entry said "AV has never run" for three weeks. It does now.
@@ -144,7 +210,7 @@ the code, there was simply nowhere to point it.
 |-------|-------|--------|
 | Docs & planning | CLAUDE.md, SRS, all context docs, skills, roadmap | ✅ Complete (2026-07-03) |
 | Phase 0 — Foundations (M1) | Scaffold, CI, auth, deploy skeleton | 🟡 In progress (code-complete locally 2026-07-06) |
-| Phase 1 — Posts & Profiles (M2) | Post CRUD, teams, profiles, Latest feed | 🔲 Not started |
+| Phase 1 — Posts & Profiles (M2) | Post CRUD, teams, profiles, Latest feed | 🟡 Code-complete locally (2026-09-06) — not deployed, so not "shipped" per `CONTRIBUTING.md` §7 |
 | Phase 2 — Lineage, Social & Feed (M3) | Fork, CTE traversal, social, ranked feeds | 🔲 Not started |
 | Phase 3 — Grading Pipeline (M4–5) | Submit → AI → faculty approval → release | 🔲 Not started |
 | Phase 4 — Rooms: Workspace (M6–7) | WS server, context, blueprint, kanban, chat, journey | ✅ Shipped (2026-07-25, rooms track R4) |
@@ -177,6 +243,19 @@ The rooms run on their own track (R2–R6 above, plus the "rooms build plan" Pha
 P1 requirement checkboxes live per-phase; check them off as each lands. (Full IDs in `retry_srs.md`.) Convention: a requirement is checked only when its `TESTING.md` coverage exists and it's been exercised on staging (see Definition of Done, `CONTRIBUTING.md` §7).
 
 ## Known Deviations from SRS
+
+**Cover images are an external URL, not an upload (2026-09-06).** FR-POST-02 asks
+for a cover image; `posts.cover_image_url` holds a link the student pastes, exactly
+as `demo_video_url` already does. Real upload means a re-encode step (sharp), a
+place to put the bytes and a URL to serve them from — all three of which are the
+droplet, which is not provisioned. The column is the same either way, so switching
+to uploads later is a route and a form field, not a migration.
+
+**Markdown in post descriptions is not rendered (2026-09-06).** FR-POST-03 is a P2
+requirement. The description is stored as written and rendered as pre-wrapped text
+with URLs linkified. Rendering it properly means a Markdown parser and a sanitiser
+— two new production dependencies for a P2 nicety — so it waits until something
+else needs them.
 
 **Rooms Phase 6's fourth panel is live presence, not a sessions-backed activity log (2026-07-25).** The rooms build plan asks for an "Activity log" backed by a `room_sessions(joined_at, left_at)` table plus a background job closing stale rows. That contradicts `retry_srs.md` line 301 — "No session timestamps or attendance history are kept" — and CLAUDE.md's room rules. The SRS's actual requirements here, FR-ROOM-07/08, describe *live presence*: who currently holds a connection to the room. Built accordingly: a presence panel (member roster + "Active now" from live actors + a visitors section), no sessions table, no closer job. This deviates from the **build plan** in order to comply with the **SRS**, which outranks it.
 

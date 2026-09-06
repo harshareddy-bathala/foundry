@@ -14,7 +14,7 @@ pnpm install
 cp .env.example .env            # fill in local values
 docker compose up -d            # postgres:15 + pgvector, redis:7
 pnpm --filter db migrate
-pnpm --filter db seed           # SEED_DEMO_DATA=true for fake posts/users
+pnpm --filter db seed --demo    # admin account + a demo archive to browse
 pnpm dev                        # runs web (5173) + api (3000) concurrently
 ```
 
