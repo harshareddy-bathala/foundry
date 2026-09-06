@@ -41,7 +41,7 @@ export default function ProfilePage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <header className="flex flex-wrap items-start gap-4 rounded-panel border border-edge bg-surface p-5">
+      <header className="flex flex-col items-start gap-4 rounded-panel border border-edge bg-surface p-4 sm:flex-row sm:p-5">
         <Avatar name={profile.name} url={profile.avatarUrl} size={64} />
         <div className="min-w-0 flex-1">
           <h1 className="font-display text-xl font-semibold text-ink">{profile.name}</h1>

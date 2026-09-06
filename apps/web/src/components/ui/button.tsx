@@ -14,15 +14,30 @@ export type ButtonSize = 'sm' | 'md';
  */
 const VARIANT: Record<ButtonVariant, string> = {
   primary: 'bg-accent text-accent-ink hover:opacity-90',
-  secondary: 'border border-edge text-ink hover:bg-accent-tint',
-  ghost: 'text-ink-muted hover:text-ink hover:bg-accent-tint',
+  secondary: 'border border-edge bg-surface text-ink hover:bg-accent-tint',
+  ghost: 'text-ink-muted hover:bg-well hover:text-ink',
   danger: 'bg-danger text-danger-ink hover:opacity-90',
 };
 
+/**
+ * Fixed heights, not vertical padding.
+ *
+ * A pill's silhouette is its height, so a row of buttons whose padding differs
+ * by a pixel reads as ragged in a way a rectangle hides. The design uses two
+ * sizes and only two: 36px for actions and 32px for chips and filters.
+ */
 const SIZE: Record<ButtonSize, string> = {
-  sm: 'px-2.5 py-1 text-xs',
-  md: 'px-4 py-2 text-sm',
+  sm: 'h-8 px-3 text-[12.5px]',
+  md: 'h-9 px-3.5 text-[13px]',
 };
+
+// Every button in the design is a full pill (`rounded-full` on all 13 button
+// classes in the prototype's own markup), and `press` gives the 0.96 scale on
+// tap that makes a pill feel like a physical control.
+const BASE =
+  'press inline-flex shrink-0 items-center justify-center gap-1.5 rounded-pill font-display font-semibold tracking-tight transition-colors ' +
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-page ' +
+  'disabled:cursor-not-allowed disabled:opacity-60';
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
@@ -40,14 +55,7 @@ export function Button({
     <button
       {...props}
       type={type}
-      className={cn(
-        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-card font-display font-medium transition-opacity',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-        'disabled:cursor-not-allowed disabled:opacity-60',
-        VARIANT[variant],
-        SIZE[size],
-        className,
-      )}
+      className={cn(BASE, VARIANT[variant], SIZE[size], className)}
     />
   );
 }
@@ -58,11 +66,5 @@ export function buttonClass(
   size: ButtonSize = 'md',
   className?: string,
 ): string {
-  return cn(
-    'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-card font-display font-medium transition-opacity',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-    VARIANT[variant],
-    SIZE[size],
-    className,
-  );
+  return cn(BASE, VARIANT[variant], SIZE[size], className);
 }

@@ -19,7 +19,7 @@ import type {
   TeamInvitesResponse,
   UpdatePostInput,
 } from '@retry/types';
-import { MIN_DESCRIPTION_LENGTH } from '@retry/types';
+import { EXCERPT_LENGTH, MIN_DESCRIPTION_LENGTH } from '@retry/types';
 import { AppError } from '../lib/errors.js';
 import { buildPostSlug, slugCandidate } from '../lib/slug.js';
 
@@ -134,6 +134,7 @@ export function createPostsService({ db }: PostsServiceDeps) {
       projectType: row.projectType,
       domain: row.domain,
       techStack: row.techStack,
+      excerpt: excerptOf(row.description),
       coverImageUrl: row.coverImageUrl,
       demoUrl: row.demoUrl,
       upvoteCount: row.upvoteCount,
@@ -670,6 +671,19 @@ export function createPostsService({ db }: PostsServiceDeps) {
 }
 
 export type PostsService = ReturnType<typeof createPostsService>;
+
+/**
+ * A card-sized snippet: collapse the newlines a Markdown body is full of, cut
+ * at the last word boundary before the limit, and add an ellipsis only when
+ * something was actually removed.
+ */
+function excerptOf(description: string): string {
+  const flat = description.replace(/\s+/g, ' ').trim();
+  if (flat.length <= EXCERPT_LENGTH) return flat;
+  const cut = flat.slice(0, EXCERPT_LENGTH);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > EXCERPT_LENGTH * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
 
 /** Postgres unique-violation (23505) on a named constraint. */
 function isUniqueViolation(err: unknown, constraint: string): boolean {

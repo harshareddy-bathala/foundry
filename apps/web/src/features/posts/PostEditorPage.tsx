@@ -131,7 +131,7 @@ export default function PostEditorPage() {
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
       <form
         className="flex flex-col gap-5"
         onSubmit={handleSubmit((values) => save.mutate(values))}
@@ -177,7 +177,7 @@ export default function PostEditorPage() {
               <label
                 key={type}
                 className={cn(
-                  'cursor-pointer rounded-card border px-3 py-1.5 text-sm',
+                  'press cursor-pointer rounded-pill border px-3 py-1.5 text-sm',
                   watch('projectType') === type
                     ? 'border-accent bg-accent-tint text-accent'
                     : 'border-edge text-ink-muted hover:text-ink',
@@ -222,7 +222,7 @@ export default function PostEditorPage() {
               {techStack.map((tech) => (
                 <span
                   key={tech}
-                  className="inline-flex items-center gap-1 rounded-card bg-accent-tint px-2 py-0.5 font-mono text-[11px] text-accent"
+                  className="inline-flex items-center gap-1 rounded-pill bg-accent-tint px-2.5 py-0.5 font-mono text-[11px] text-accent"
                 >
                   {tech}
                   <button
@@ -306,8 +306,10 @@ export default function PostEditorPage() {
   );
 }
 
+// Same chrome as the auth fields, so a control does not change shape between
+// signing up and posting a project.
 const inputClass =
-  'w-full rounded-card border border-edge bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none';
+  'w-full rounded-control border border-edge bg-well px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none';
 
 function Field({
   label,

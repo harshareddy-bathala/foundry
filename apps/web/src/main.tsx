@@ -10,6 +10,7 @@ import '@fontsource/ibm-plex-sans/500.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import './styles/theme.css';
+import { applyTheme, readTheme } from './lib/theme.js';
 import { AppShell } from './components/AppShell.js';
 import { ErrorBoundary } from './components/ui/error-boundary.js';
 import { RouteFallback } from './components/ui/states.js';
@@ -146,6 +147,10 @@ const router = createBrowserRouter([
     ],
   },
 ]);
+
+// Before the first render: a stored light theme applied after paint is a
+// visible dark flash on every single page load.
+applyTheme(readTheme());
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('#root element missing');

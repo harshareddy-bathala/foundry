@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Bell } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
@@ -134,18 +135,18 @@ export function NotificationBell() {
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-label={badge > 0 ? `Notifications (${badge} new)` : 'Notifications'}
-        className="relative rounded-card border border-edge px-3 py-1.5 text-sm text-ink-muted hover:text-ink"
+        className="press relative inline-flex h-9 w-9 items-center justify-center rounded-pill text-ink-muted transition-colors hover:bg-well hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
-        Alerts
+        <Bell size={17} aria-hidden />
         {badge > 0 && (
-          <span className="absolute -right-1.5 -top-1.5 min-w-[1.25rem] rounded-full bg-accent px-1 font-mono text-[10px] leading-5 text-accent-ink">
+          <span className="absolute -right-0.5 -top-0.5 min-w-[1.125rem] rounded-pill bg-accent px-1 text-center font-mono text-[10px] leading-[1.125rem] text-accent-ink">
             {badge > 9 ? '9+' : badge}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="absolute right-0 z-popover mt-2 w-[22rem] rounded-panel border border-edge bg-surface shadow-lg">
+        <div className="absolute right-0 z-popover mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-panel border border-edge bg-surface shadow-lift">
           {pending.length > 0 && (
             <div className="border-b border-edge">
               {pending.map((invite) => (
@@ -162,7 +163,7 @@ export function NotificationBell() {
                       type="button"
                       disabled={respond.isPending}
                       onClick={() => respond.mutate({ id: invite.id, action: 'accept' })}
-                      className="rounded-card bg-accent px-3 py-1 font-display text-xs font-medium text-accent-ink disabled:opacity-60"
+                      className="press rounded-pill bg-accent px-3 py-1 font-display text-xs font-semibold text-accent-ink disabled:opacity-60"
                     >
                       Accept
                     </button>
@@ -170,7 +171,7 @@ export function NotificationBell() {
                       type="button"
                       disabled={respond.isPending}
                       onClick={() => respond.mutate({ id: invite.id, action: 'decline' })}
-                      className="rounded-card border border-edge px-3 py-1 text-xs text-ink-muted hover:text-ink"
+                      className="press rounded-pill border border-edge px-3 py-1 text-xs text-ink-muted hover:text-ink"
                     >
                       Decline
                     </button>
@@ -196,7 +197,7 @@ export function NotificationBell() {
                       type="button"
                       disabled={respondTeam.isPending}
                       onClick={() => respondTeam.mutate({ id: invite.id, action: 'accept' })}
-                      className="rounded-card bg-accent px-3 py-1 font-display text-xs font-medium text-accent-ink disabled:opacity-60"
+                      className="press rounded-pill bg-accent px-3 py-1 font-display text-xs font-semibold text-accent-ink disabled:opacity-60"
                     >
                       Accept
                     </button>
@@ -204,7 +205,7 @@ export function NotificationBell() {
                       type="button"
                       disabled={respondTeam.isPending}
                       onClick={() => respondTeam.mutate({ id: invite.id, action: 'decline' })}
-                      className="rounded-card border border-edge px-3 py-1 text-xs text-ink-muted hover:text-ink"
+                      className="press rounded-pill border border-edge px-3 py-1 text-xs text-ink-muted hover:text-ink"
                     >
                       Decline
                     </button>

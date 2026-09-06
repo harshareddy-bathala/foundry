@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
 import { registerSchema, type RegisterInput } from '@retry/types';
+import { MailPlus } from 'lucide-react';
 import { AuthLayout, AuthPanel, Button, FormError, TextField } from '../../components/ui.js';
 import { api, ApiError } from '../../lib/api.js';
 
@@ -30,6 +31,7 @@ export function RegisterPage() {
     return (
       <AuthLayout>
         <AuthPanel className="flex flex-col items-center gap-2 text-center">
+          <MailPlus size={44} strokeWidth={1.25} aria-hidden className="mb-2 text-ink" />
           <h2 className="font-display text-[19px] font-semibold text-ink">Check your college email</h2>
           <p className="text-sm text-ink-muted">We sent a verification link to</p>
           <p className="font-mono text-sm text-ink">{sentTo}</p>
@@ -39,20 +41,20 @@ export function RegisterPage() {
           <Link to="/login" className="mt-4 w-full">
             <Button type="button">I&rsquo;ve verified — log in</Button>
           </Link>
+          <button
+            type="button"
+            onClick={() => setSentTo(null)}
+            className="mt-1 font-display text-sm font-medium text-ink-muted hover:text-ink"
+          >
+            Use a different email
+          </button>
         </AuthPanel>
-        <button
-          type="button"
-          onClick={() => setSentTo(null)}
-          className="text-sm text-ink-muted hover:text-ink"
-        >
-          ← use a different email
-        </button>
       </AuthLayout>
     );
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout footer="by continuing you agree to the campus terms of use">
       <AuthPanel>
         <h2 className="font-display text-[19px] font-semibold text-ink">Create your account</h2>
         <p className="mt-1 text-sm text-ink-muted">Sign up with your college email to get started.</p>
@@ -92,9 +94,6 @@ export function RegisterPage() {
           </Link>
         </p>
       </AuthPanel>
-      <p className="font-mono text-xs text-ink-muted">
-        by continuing you agree to the campus terms of use
-      </p>
     </AuthLayout>
   );
 }

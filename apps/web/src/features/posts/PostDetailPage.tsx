@@ -69,7 +69,7 @@ export default function PostDetailPage() {
 
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="font-display text-2xl font-bold text-ink">{post.title}</h1>
+          <h1 className="font-display text-xl font-bold text-ink sm:text-2xl">{post.title}</h1>
           <div className="flex items-center gap-2">
             <StatusPill status={post.status} />
             {isAuthor && post.canEdit && (
@@ -80,7 +80,7 @@ export default function PostDetailPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-muted">
           <Link to={`/u/${post.author.id}`} className="flex items-center gap-2 hover:text-ink">
             <Avatar name={post.author.name} url={post.author.avatarUrl} size={28} />
             <span className="text-ink">{post.author.name}</span>
@@ -142,7 +142,7 @@ export default function PostDetailPage() {
       {/* Rendered as pre-wrapped text, not Markdown: FR-POST-03 is P2 and a
           renderer is a dependency this phase does not need. Whitespace is
           preserved so paragraphs and lists a student typed still read right. */}
-      <section className="rounded-panel border border-edge bg-surface p-5">
+      <section className="rounded-panel border border-edge bg-surface p-4 sm:p-5">
         <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{post.description}</p>
       </section>
 
@@ -154,7 +154,7 @@ export default function PostDetailPage() {
               <Link
                 key={member.userId}
                 to={`/u/${member.userId}`}
-                className="flex items-center gap-2 rounded-card border border-edge px-3 py-1.5 text-sm text-ink hover:border-accent/40"
+                className="flex items-center gap-2 rounded-pill border border-edge px-3 py-1.5 text-sm text-ink hover:border-accent/40"
               >
                 <Avatar name={member.name} url={member.avatarUrl} />
                 {member.name}

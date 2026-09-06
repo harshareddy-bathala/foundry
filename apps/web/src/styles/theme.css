@@ -17,9 +17,9 @@
   --accent-tint: rgba(226, 147, 94, 0.12);
   --success: #7fb69b; /* patina — grades, positive states */
   --success-tint: rgba(127, 182, 155, 0.12);
-  --danger: #d9776b;
-  --danger-ink: #1a0a07; /* text on danger — white on #d9776b fails WCAG */
-  --danger-tint: rgba(217, 119, 107, 0.12);
+  --danger: #e5685a;
+  --danger-ink: #1a0a07; /* text on danger — white on #e5685a fails WCAG */
+  --danger-tint: rgba(229, 104, 90, 0.14);
   --warn: #d9a05b; /* amber — reconnecting, degraded, "still working on it" */
   --warn-tint: rgba(217, 160, 91, 0.12);
 
@@ -34,9 +34,9 @@
 }
 
 [data-theme='light'] {
-  --bg-page: #f1ece3;
-  --bg-well: #e6dfd2;
-  --bg-surface: #faf8f4;
+  --bg-page: #faf8f4;
+  --bg-well: #f1ece3;
+  --bg-surface: #ffffff;
   --edge: #e6dfd2;
   --ink: #221b12;
   --ink-muted: #80776a;
@@ -45,11 +45,12 @@
   --accent-tint: #f4ddc9;
   --success: #4f8068;
   --success-tint: #dceae2;
-  --danger: #b0503f;
-  --danger-ink: #fdf6f4;
+  --danger: #c0392b;
+  --danger-ink: #ffffff;
   --danger-tint: #f2ddd6;
   --warn: #a3651c;
   --warn-tint: #f6e6cd;
+  --lift: 0 8px 24px -12px rgba(34, 27, 18, 0.18), 0 2px 6px -2px rgba(34, 27, 18, 0.08);
 }
 
 @theme inline {
@@ -69,6 +70,8 @@
   --color-danger-tint: var(--danger-tint);
   --color-warn: var(--warn);
   --color-warn-tint: var(--warn-tint);
+
+  --shadow-lift: var(--lift);
 
   /*
    * The stacking order of the world, named. Every raw z-20/z-30/z-40 in the
@@ -91,9 +94,30 @@
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
-  /* Figma frames use 12px card radius / 18px panel radius */
+  /*
+   * Geometry, read off the published prototype's own CSS rather than
+   * eyeballed: inputs 14px, cards and panels 18px, and every BUTTON a full
+   * pill. The pill is the loudest single difference from the old build, where
+   * buttons shared the card radius and read as small rounded rectangles.
+   *
+   * `--radius-card` stays at 12px on purpose. It is load-bearing across the
+   * shipped rooms UI — chips, toasts, the HUD rail — and cards in the new
+   * design want 18px, which `--radius-panel` already is. Widening the shared
+   * token would have silently restyled a feature this work is not touching.
+   */
+  --radius-control: 14px;
   --radius-panel: 18px;
   --radius-card: 12px;
+  --radius-pill: 999px;
+
+  /* Lift on hover for anything clickable and card-shaped. */
+  --lift: 0 10px 30px -14px rgba(0, 0, 0, 0.55), 0 2px 8px -2px rgba(0, 0, 0, 0.35);
+}
+
+/* The prototype sets a 15px root, between the browser's 16 and the 14 the old
+   build implied. Every rem-based size in the app scales from here. */
+html {
+  font-size: 15px;
 }
 
 body {
@@ -101,6 +125,46 @@ body {
   color: var(--ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * The two micro-interactions the prototype defines. Both are single-property
+ * transitions, so they stay cheap on the low-end Android hardware NFR-PERF
+ * cares about, and both are dropped for anyone who asked for less motion.
+ */
+.card-lift {
+  transition:
+    transform 0.18s,
+    box-shadow 0.18s,
+    border-color 0.18s;
+}
+
+.card-lift:hover {
+  box-shadow: var(--lift);
+  transform: translateY(-2px);
+}
+
+.press {
+  transition: transform 0.1s;
+}
+
+.press:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-lift,
+  .press {
+    transition: none;
+  }
+
+  .card-lift:hover {
+    transform: none;
+  }
+
+  .press:active {
+    transform: none;
+  }
 }
 
 /*

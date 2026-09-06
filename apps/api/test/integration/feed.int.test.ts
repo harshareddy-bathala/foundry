@@ -122,6 +122,29 @@ describe.skipIf(!hasTestDb)('feed', () => {
     expect(overlap).toEqual([]);
   });
 
+  it('collapses newlines and cuts the excerpt on a word boundary', async () => {
+    const student = await ctx.seedUser('student');
+    const res = await post(student.token, '/api/posts', {
+      title: 'Multiline Description Project',
+      description:
+        'First paragraph of the write-up.\n\n' +
+        'Second paragraph, which exists so that the body comfortably overruns the excerpt limit ' +
+        'and therefore has to be cut somewhere sensible rather than in the middle of a word, ' +
+        'which is the whole point of the helper being tested here.',
+      projectType: 'mini',
+      department: 'Computer Science',
+      semesterBuilt: 4,
+    });
+    const created = (res.json() as { post: PostDetailDto }).post;
+    await post(student.token, `/api/posts/${created.id}/publish`);
+
+    const [card] = ((await get(student.token, '/api/feed')).json() as FeedResponse).items;
+    expect(card?.excerpt).not.toContain('\n');
+    expect(card?.excerpt.endsWith('…')).toBe(true);
+    // Cut on a space, so the last word is never left as a fragment.
+    expect(card?.excerpt.slice(0, -1)).not.toMatch(/\s$/);
+  });
+
   it('rejects a corrupt cursor rather than serving the first page again', async () => {
     const student = await ctx.seedUser('student');
     const res = await get(student.token, '/api/feed?cursor=not-a-real-cursor');
@@ -174,5 +197,9 @@ describe.skipIf(!hasTestDb)('feed', () => {
       commentCount: 0,
     });
     expect(card?.author.name).toBeTruthy();
+    // The card carries a snippet, never the whole body.
+    expect(card).not.toHaveProperty('description');
+    expect(card?.excerpt.length).toBeLessThanOrEqual(181);
+    expect(card?.excerpt.startsWith('A project description long enough')).toBe(true);
   });
 });

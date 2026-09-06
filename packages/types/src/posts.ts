@@ -50,6 +50,8 @@ export const TECH_STACK_SUGGESTIONS = [
 export const MIN_DESCRIPTION_LENGTH = 100;
 export const MAX_TITLE_LENGTH = 80;
 export const MAX_TECH_STACK_TAGS = 10;
+/** How much of the description a feed card shows (FR-POST-09). */
+export const EXCERPT_LENGTH = 180;
 
 // An optional URL field that an HTML form submits as '' when left blank. Without
 // the empty-to-undefined step every untouched optional field fails url() and the
@@ -128,8 +130,11 @@ export type PostTeamMemberDto = {
   avatarUrl: string | null;
 };
 
-// FR-POST-09: exactly the fields the card draws. Notably NOT the description —
-// a feed page of 20 posts should not ship 20 × 20 kB of prose.
+// FR-POST-09: exactly the fields the card draws, plus a short excerpt.
+//
+// NOT the full description: a feed page of 20 posts would ship 20 × 20 kB of
+// prose to render three lines of it. The server truncates instead, so the card
+// gets its snippet and the payload stays a feed payload.
 export type PostCardDto = {
   id: string;
   slug: string;
@@ -142,6 +147,8 @@ export type PostCardDto = {
   projectType: ProjectType;
   domain: DomainTag | null;
   techStack: string[];
+  /** First ~180 characters of the description, on a word boundary. */
+  excerpt: string;
   coverImageUrl: string | null;
   /** FR-POST-09's "Live Demo" button; null hides it. */
   demoUrl: string | null;

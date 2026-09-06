@@ -41,7 +41,7 @@ export function Tag({ children, tone = 'muted' }: { children: string; tone?: 'mu
   return (
     <span
       className={cn(
-        'rounded-card px-2 py-0.5 font-mono text-[11px]',
+        'inline-flex h-6 shrink-0 items-center rounded-pill px-2.5 font-mono text-[11px]',
         tone === 'accent' ? 'bg-accent-tint text-accent' : 'border border-edge text-ink-muted',
       )}
     >
@@ -58,7 +58,12 @@ export function StatusPill({ status }: { status: PostCardDto['status'] }) {
     graded: 'bg-accent-tint text-accent',
   };
   return (
-    <span className={cn('rounded-card px-2 py-0.5 font-mono text-[11px] uppercase', TONE[status])}>
+    <span
+      className={cn(
+        'inline-flex h-6 shrink-0 items-center rounded-pill px-2.5 font-mono text-[11px] uppercase',
+        TONE[status],
+      )}
+    >
       {status}
     </span>
   );
@@ -66,7 +71,7 @@ export function StatusPill({ status }: { status: PostCardDto['status'] }) {
 
 export function PostCard({ post }: { post: PostCardDto }) {
   return (
-    <article className="overflow-hidden rounded-panel border border-edge bg-surface transition-colors hover:border-accent/40">
+    <article className="card-lift overflow-hidden rounded-panel border border-edge bg-surface hover:border-accent/40">
       {post.coverImageUrl && (
         <Link to={`/posts/${post.slug}`}>
           <img
@@ -86,7 +91,7 @@ export function PostCard({ post }: { post: PostCardDto }) {
           {post.status !== 'published' && <StatusPill status={post.status} />}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
           <Link to={`/u/${post.author.id}`} className="flex items-center gap-1.5 hover:text-ink">
             <Avatar name={post.author.name} url={post.author.avatarUrl} />
             <span>{post.author.name}</span>
@@ -108,6 +113,12 @@ export function PostCard({ post }: { post: PostCardDto }) {
             </>
           )}
         </div>
+
+        {post.excerpt && (
+          // Two lines, clamped. A feed of full descriptions is a feed you
+          // scroll past; a feed of titles alone tells you nothing.
+          <p className="line-clamp-2 text-sm leading-relaxed text-ink-muted">{post.excerpt}</p>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5">
           <Tag tone="accent">{PROJECT_TYPE_LABELS[post.projectType]}</Tag>

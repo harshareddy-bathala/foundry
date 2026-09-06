@@ -7,13 +7,16 @@ import { Button } from './button.js';
 // `isError` and zero `isLoading`, so a failed request was indistinguishable
 // from an empty result: the rooms list showed "No rooms yet" when the API was
 // down, and chat flashed "No messages yet. Say hi!" on every single open.
+//
+// Every data view is required to render all three (CONVENTIONS.md §4), so the
+// cost of doing it right has to be one import and one line.
 
 export function Spinner({ className }: { className?: string }) {
   return (
     <span
       aria-hidden
       className={cn(
-        'inline-block h-4 w-4 animate-spin rounded-full border-2 border-edge border-t-accent',
+        'inline-block h-4 w-4 animate-spin rounded-pill border-2 border-edge border-t-accent',
         className,
       )}
     />
@@ -22,7 +25,9 @@ export function Spinner({ className }: { className?: string }) {
 
 /** A grey block standing in for content that is on its way. */
 export function Skeleton({ className }: { className?: string }) {
-  return <span aria-hidden className={cn('block animate-pulse rounded-card bg-edge/60', className)} />;
+  return (
+    <span aria-hidden className={cn('block animate-pulse rounded-control bg-edge/60', className)} />
+  );
 }
 
 /** Rows of skeleton, for a list whose shape is known before its contents are. */
@@ -31,6 +36,34 @@ export function SkeletonList({ rows = 3, className }: { rows?: number; className
     <div className={cn('flex flex-col gap-2', className)} role="status" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} className="h-16 w-full" />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A feed of post cards, mid-load.
+ *
+ * Shaped like the card it replaces — cover band, title, meta row, tag row —
+ * because a skeleton whose proportions are wrong produces a visible jump when
+ * the real content lands, which is the thing skeletons exist to avoid.
+ */
+export function SkeletonCards({ count = 3 }: { count?: number }) {
+  return (
+    <div className="flex flex-col gap-4" role="status" aria-label="Loading projects">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="rounded-panel border border-edge bg-surface p-4">
+          <Skeleton className="h-5 w-1/2" />
+          <div className="mt-3 flex items-center gap-2">
+            <Skeleton className="h-6 w-6 rounded-pill" />
+            <Skeleton className="h-3 w-40" />
+          </div>
+          <div className="mt-3 flex gap-1.5">
+            <Skeleton className="h-5 w-24 rounded-pill" />
+            <Skeleton className="h-5 w-16 rounded-pill" />
+            <Skeleton className="h-5 w-20 rounded-pill" />
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -49,11 +82,21 @@ export function RouteFallback({ label = 'Loading…' }: { label?: string }) {
   );
 }
 
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+type EmptyStateProps = {
+  title: string;
+  children?: ReactNode;
+  /** The one thing to do about it. An empty state without an exit is a dead end. */
+  action?: ReactNode;
+  icon?: ReactNode;
+};
+
+export function EmptyState({ title, children, action, icon }: EmptyStateProps) {
   return (
-    <div className="rounded-panel border border-dashed border-edge px-4 py-6 text-center">
-      <p className="text-sm text-ink">{title}</p>
-      {children && <div className="mt-1 text-xs text-ink-muted">{children}</div>}
+    <div className="flex flex-col items-center gap-2 rounded-panel border border-dashed border-edge px-6 py-10 text-center">
+      {icon && <div className="text-ink-muted">{icon}</div>}
+      <p className="font-display text-sm font-medium text-ink">{title}</p>
+      {children && <div className="max-w-sm text-xs text-ink-muted">{children}</div>}
+      {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }

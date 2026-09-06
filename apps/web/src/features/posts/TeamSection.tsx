@@ -78,7 +78,7 @@ export function TeamSection({ post, slugKey }: { post: PostDetailDto; slugKey: s
       ))}
 
       <form
-        className="flex gap-2"
+        className="flex flex-col gap-2 sm:flex-row"
         onSubmit={(event) => {
           event.preventDefault();
           if (email.trim()) invite.mutate();
@@ -90,7 +90,7 @@ export function TeamSection({ post, slugKey }: { post: PostDetailDto; slugKey: s
           onChange={(event) => setEmail(event.target.value)}
           placeholder="teammate@nttf.co.in"
           aria-label="Teammate's college email"
-          className="min-w-0 flex-1 rounded-card border border-edge bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
+          className="min-w-0 flex-1 rounded-control border border-edge bg-well px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
         />
         <Button type="submit" size="sm" disabled={invite.isPending || email.trim().length === 0}>
           <UserPlus size={14} aria-hidden /> Invite
