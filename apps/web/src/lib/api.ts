@@ -20,7 +20,7 @@ let onSessionExpired: (() => void) | null = null;
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
-  if (import.meta.env.DEV) {
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
     // Dev-only handle for the headless drives, which need to call the API as
     // the logged-in user. Never in a production bundle: an in-memory token is
     // the whole point (SECURITY.md §1) and a window global is not in memory
@@ -82,7 +82,24 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function tryRefresh(): Promise<SessionResponse | null> {
+// Refresh is SINGLE-FLIGHT, and it has to be. Refresh tokens rotate on every
+// use, and reusing a rotated one is theft as far as the server is concerned —
+// it revokes the whole family (SECURITY.md §1). A page that fires four queries
+// at once (the feed plus the bell's three lists) and finds the access token
+// expired would otherwise send four refreshes with the same cookie: the first
+// rotates, the other three are "reuse", and the student is logged out of a
+// session that was perfectly valid a moment ago. So every concurrent caller
+// awaits the same request.
+let inFlightRefresh: Promise<SessionResponse | null> | null = null;
+
+export function tryRefresh(): Promise<SessionResponse | null> {
+  inFlightRefresh ??= refreshOnce().finally(() => {
+    inFlightRefresh = null;
+  });
+  return inFlightRefresh;
+}
+
+async function refreshOnce(): Promise<SessionResponse | null> {
   const res = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'include' });
   if (!res.ok) {
     setAccessToken(null);

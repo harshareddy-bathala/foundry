@@ -55,6 +55,19 @@ matrix — 112 room-server, 50 maps, 27 web, 12 protocol), lint/typecheck clean,
 web build clean, and the whole path driven in a browser against the running
 stack: register → create → publish → feed → detail → profile.
 
+**One real bug, found by driving the seed (2026-09-06).** Screenshotting the
+demo archive kept landing on the login page partway through, which turned out
+to be an auth bug older than Phase 1 and only reachable now that there are
+pages to navigate between. Refresh tokens rotate on every use and reuse of a
+rotated one revokes the whole family — that is deliberate, it is how theft is
+detected. But the web client refreshed once per failed request, and the feed
+fires four queries at once (the feed plus the bell's three lists). With an
+expired access token all four 401, all four refresh with the same cookie, the
+first rotates, and the other three look exactly like theft. The session is
+destroyed and the student is asked to log in again for no reason. Refresh is
+now single-flight; a test asserts one refresh across four simultaneous
+expiries, and fails without the fix.
+
 **The Foundry design system, adopted properly (2026-09-06).** ADR-010's token
 extraction turned out to be faithful — the palette matches the visual prototype
 hex for hex in both themes and the fonts are identical — so this was a

@@ -30,6 +30,7 @@ All notable changes to Retry. Format follows [Keep a Changelog](https://keepacha
 - `.env.example` environment variable contract (2026-07-03)
 
 ### Fixed
+- **Opening the app could log you out.** Refresh tokens rotate on every use and the server treats reuse of a rotated one as theft — it revokes the whole family. The web client refreshed once per failed request, so a page that fires four queries at once (the feed plus the notification bell's three lists) and finds the access token expired sent four refreshes with the same cookie: the first rotated, the other three were "reuse", and a perfectly valid session was destroyed. Refresh is now single-flight (2026-09-06)
 - The presence strip could read "Reconnecting…" while the world was plainly working. Socket status is now read from the socket rather than accumulated from events, so a component mounting after a transition sees the truth (2026-07-27)
 - A half-open socket read as a permanently healthy world. Added an application-level ping/pong heartbeat; four unanswered beats reconnect (2026-07-27)
 - A dropped connection deleted everyone else. Remote avatars now freeze and dim, local movement keeps working, and after five failed attempts the client offers an explicit Rejoin instead of retrying forever (build plan Phase 8.1) (2026-07-27)

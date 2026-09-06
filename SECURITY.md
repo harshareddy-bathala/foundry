@@ -8,7 +8,7 @@
 
 - **College email only**: registration restricted to `@nttf.co.in` (configurable via `ALLOWED_EMAIL_DOMAIN`). Domain checked server-side at signup; account inactive until the emailed verification link is clicked (FR-AUTH-01/02).
 - Passwords: **argon2id** (memory 19 MiB, iterations 2, parallelism 1 — OWASP defaults). Min length 10; checked against a small common-password list. No composition rules.
-- **JWT via `jose`**: access token 7 d, refresh token 30 d (FR-AUTH-03). Access tokens carry `{ sub, role }` and are stateless. Refresh tokens are opaque, stored **hashed** in `refresh_tokens`, rotated on every use; reuse of a rotated token revokes the whole family.
+- **JWT via `jose`**: access token 7 d, refresh token 30 d (FR-AUTH-03). Access tokens carry `{ sub, role }` and are stateless. Refresh tokens are opaque, stored **hashed** in `refresh_tokens`, rotated on every use; reuse of a rotated token revokes the whole family. Because of that last rule the **client must never refresh concurrently** — several requests failing at once with an expired access token would otherwise send several refreshes with the same cookie and revoke a session that was legitimate. `apps/web/src/lib/api.ts` single-flights it: every concurrent caller awaits one in-flight request.
 - Storage on the client: access token in memory, refresh token in an `httpOnly; Secure; SameSite=Strict` cookie scoped to `/api/auth`. Never localStorage.
 - Password reset + email verification tokens: single-use, 1 h TTL, hashed at rest.
 - Faculty/admin accounts are created by admin only — no self-registration path can produce a privileged role (FR-AUTH-05).
