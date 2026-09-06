@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { InvitesResponse, NotificationDto, NotificationsResponse } from '@retry/types';
+import type {
+  InvitesResponse,
+  NotificationDto,
+  NotificationsResponse,
+  TeamInvitesResponse,
+} from '@retry/types';
 import { api } from '../lib/api.js';
 import { cn } from '../lib/cn.js';
 import { formatWhen } from '../lib/when.js';
@@ -19,6 +24,11 @@ const NOTIFICATION_TEXT: Record<NotificationDto['kind'], (n: NotificationDto) =>
   room_member_removed: (n) => `You were removed from ${n.payload.roomName ?? 'a room'}`,
   room_deleted: (n) => `${n.payload.roomName ?? 'A room'} was deleted`,
   room_ownership_transferred: (n) => `You now own ${n.payload.roomName ?? 'a room'}`,
+  team_invite: (n) =>
+    `${n.payload.actorName ?? 'Someone'} added you to ${n.payload.postTitle ?? 'a project'}`,
+  team_invite_accepted: (n) =>
+    `${n.payload.actorName ?? 'Someone'} joined ${n.payload.postTitle ?? 'your project'}`,
+  post_published: (n) => `${n.payload.postTitle ?? 'A project'} you are on was published`,
 };
 
 export function NotificationBell() {
@@ -37,6 +47,13 @@ export function NotificationBell() {
     queryFn: () => api.get<NotificationsResponse>('/notifications'),
     refetchInterval: POLL_MS,
   });
+  // Team invitations are actionable in exactly the way room invitations are, so
+  // they sit in the same half of the panel rather than in a second widget.
+  const teamInvites = useQuery({
+    queryKey: ['team-invites'],
+    queryFn: () => api.get<TeamInvitesResponse>('/team-invites'),
+    refetchInterval: POLL_MS,
+  });
 
   // Click-away close: a dropdown that traps you is worse than no dropdown.
   useEffect(() => {
@@ -52,6 +69,7 @@ export function NotificationBell() {
     void queryClient.invalidateQueries({ queryKey: ['invites'] });
     void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     void queryClient.invalidateQueries({ queryKey: ['rooms'] });
+    void queryClient.invalidateQueries({ queryKey: ['team-invites'] });
   };
 
   const respond = useMutation({
@@ -67,15 +85,48 @@ export function NotificationBell() {
     },
   });
 
+  const respondTeam = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'accept' | 'decline' }) =>
+      api.post<{ postSlug: string | null }>(`/team-invites/${id}/respond`, { action }),
+    onSuccess: (data) => {
+      refresh();
+      if (data?.postSlug) {
+        setOpen(false);
+        navigate(`/posts/${data.postSlug}`);
+      }
+    },
+  });
+
   const markRead = useMutation({
     mutationFn: () => api.post('/notifications/read'),
     onSuccess: refresh,
   });
 
   const pending = invites.data?.invites ?? [];
-  const notifications = feed.data?.notifications ?? [];
+  const pendingTeam = teamInvites.data?.invites ?? [];
+
+  // An invitation is written to BOTH the actionable list and the notification
+  // feed, so an unanswered one renders twice — once with Accept/Decline and
+  // once as a sentence saying the same thing. API.md's rule is that a pending
+  // invite is read from the invites endpoint "not from this feed", so the
+  // passive copy is suppressed while it is still actionable and reappears as
+  // history once it has been answered.
+  const actionableIds = new Set(
+    [...pending, ...pendingTeam].map((invite) => invite.id),
+  );
+  const notifications = (feed.data?.notifications ?? []).filter(
+    (n) =>
+      !(
+        (n.kind === 'room_invite' || n.kind === 'team_invite') &&
+        n.payload.inviteId !== undefined &&
+        actionableIds.has(n.payload.inviteId)
+      ),
+  );
   // Invites are the actionable half, so they always count as wanting attention.
-  const badge = pending.length + (feed.data?.unreadCount ?? 0);
+  const badge =
+    pending.length +
+    pendingTeam.length +
+    notifications.filter((n) => n.readAt === null).length;
 
   return (
     <div className="relative" ref={panelRef}>
@@ -129,7 +180,41 @@ export function NotificationBell() {
             </div>
           )}
 
-          {notifications.length === 0 && pending.length === 0 && (
+          {pendingTeam.length > 0 && (
+            <div className="border-b border-edge">
+              {pendingTeam.map((invite) => (
+                <div key={invite.id} className="flex flex-col gap-2 px-4 py-3">
+                  <p className="text-sm text-ink">
+                    <span className="font-medium">{invite.inviterName}</span> added you to{' '}
+                    <span className="font-medium">{invite.postTitle}</span>
+                  </p>
+                  <p className="font-mono text-[11px] text-ink-muted">
+                    {formatWhen(invite.createdAt)}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={respondTeam.isPending}
+                      onClick={() => respondTeam.mutate({ id: invite.id, action: 'accept' })}
+                      className="rounded-card bg-accent px-3 py-1 font-display text-xs font-medium text-accent-ink disabled:opacity-60"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      disabled={respondTeam.isPending}
+                      onClick={() => respondTeam.mutate({ id: invite.id, action: 'decline' })}
+                      className="rounded-card border border-edge px-3 py-1 text-xs text-ink-muted hover:text-ink"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {notifications.length === 0 && pending.length === 0 && pendingTeam.length === 0 && (
             <p className="px-4 py-6 text-center text-sm text-ink-muted">Nothing new.</p>
           )}
 

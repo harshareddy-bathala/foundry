@@ -18,9 +18,12 @@ export function AppShell() {
   return (
     <div className="min-h-screen bg-page">
       <header className="sticky top-0 z-header border-b border-edge bg-surface">
-        <div className="mx-auto flex h-14 max-w-5xl items-center gap-6 px-4">
+        {/* min-w-0 + a scrollable nav: at 375px the fixed row used to push the
+            whole document wider than the viewport, so the feed scrolled
+            sideways (NFR-USE-02 asks for the feed and post detail at 375px). */}
+        <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-4 sm:gap-6">
           <span className="font-display text-lg font-bold tracking-tight text-ink">Retry</span>
-          <nav className="flex flex-1 items-center gap-1">
+          <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {NAV_ITEMS.map((item) =>
               item.enabled ? (
                 <NavLink
@@ -28,7 +31,7 @@ export function AppShell() {
                   to={item.to}
                   className={({ isActive }) =>
                     cn(
-                      'rounded-card px-3 py-1.5 font-display text-sm',
+                      'shrink-0 rounded-card px-3 py-1.5 font-display text-sm',
                       isActive ? 'bg-accent-tint text-accent' : 'text-ink-muted hover:text-ink',
                     )
                   }
@@ -39,7 +42,7 @@ export function AppShell() {
                 <span
                   key={item.to}
                   title="coming soon"
-                  className="cursor-default rounded-card px-3 py-1.5 font-display text-sm text-ink-muted/50"
+                  className="shrink-0 cursor-default rounded-card px-3 py-1.5 font-display text-sm text-ink-muted/50"
                 >
                   {item.label}
                 </span>
@@ -47,16 +50,19 @@ export function AppShell() {
             )}
           </nav>
           {user && (
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-3">
               <NotificationBell />
-              <div className="text-right">
+              {/* The name block is the one piece of header that is decoration
+                  rather than a control, so it is what goes on a phone. Log out
+                  stays: hiding it would leave a phone with no way to sign out. */}
+              <div className="hidden text-right sm:block">
                 <p className="font-display text-sm text-ink">{user.name}</p>
                 <p className="font-mono text-[11px] uppercase text-ink-muted">{user.role}</p>
               </div>
               <button
                 type="button"
                 onClick={() => void logout()}
-                className="rounded-card border border-edge px-3 py-1.5 text-sm text-ink-muted hover:text-ink"
+                className="shrink-0 rounded-card border border-edge px-3 py-1.5 text-sm text-ink-muted hover:text-ink"
               >
                 Log out
               </button>
@@ -72,23 +78,6 @@ export function AppShell() {
           Retry — where student projects get a second author
         </p>
       </footer>
-    </div>
-  );
-}
-
-// Phase 1 replaces this with the real feed (feed_dark/feed_light frames).
-export function FeedPlaceholder() {
-  const { user } = useAuth();
-  return (
-    <div className="flex flex-col items-center gap-3 rounded-panel border border-edge bg-surface px-6 py-16 text-center">
-      <h2 className="font-display text-xl font-semibold text-ink">
-        Welcome to Retry{user ? `, ${user.name.split(' ')[0]}` : ''}
-      </h2>
-      <p className="max-w-md text-sm text-ink-muted">
-        The project feed lands in Phase 1. Auth, accounts, and the design system are live — this is
-        the Phase 0 shell.
-      </p>
-      <p className="font-mono text-xs text-ink-muted">phase 0 · auth vertical slice</p>
     </div>
   );
 }

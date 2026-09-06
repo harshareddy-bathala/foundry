@@ -10,7 +10,7 @@ import '@fontsource/ibm-plex-sans/500.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import './styles/theme.css';
-import { AppShell, FeedPlaceholder } from './components/AppShell.js';
+import { AppShell } from './components/AppShell.js';
 import { ErrorBoundary } from './components/ui/error-boundary.js';
 import { RouteFallback } from './components/ui/states.js';
 import { RequireAnon, RequireAuth } from './components/guards.js';
@@ -22,6 +22,10 @@ import { RegisterPage } from './features/auth/RegisterPage.js';
 import { VerifyEmailPage } from './features/auth/VerifyEmailPage.js';
 
 // Phaser is heavy; the live space loads on demand so the main bundle stays lean.
+const FeedPage = lazy(() => import('./features/feed/FeedPage.js'));
+const PostDetailPage = lazy(() => import('./features/posts/PostDetailPage.js'));
+const PostEditorPage = lazy(() => import('./features/posts/PostEditorPage.js'));
+const ProfilePage = lazy(() => import('./features/profile/ProfilePage.js'));
 const RoomsPage = lazy(() => import('./features/rooms/RoomsPage.js'));
 const RoomDetailPage = lazy(() => import('./features/rooms/RoomDetailPage.js'));
 const WorldPage = lazy(() => import('./features/rooms/WorldPage.js'));
@@ -79,7 +83,47 @@ const router = createBrowserRouter([
       </RequireAuth>
     ),
     children: [
-      { index: true, element: <FeedPlaceholder /> },
+      {
+        index: true,
+        element: (
+          <LazyRoute what="The feed" label="Loading the feed…">
+            <FeedPage />
+          </LazyRoute>
+        ),
+      },
+      // /posts/new before /posts/:slug, or "new" is read as a slug.
+      {
+        path: 'posts/new',
+        element: (
+          <LazyRoute what="The editor" label="Loading the editor…">
+            <PostEditorPage />
+          </LazyRoute>
+        ),
+      },
+      {
+        path: 'posts/:postId/edit',
+        element: (
+          <LazyRoute what="The editor" label="Loading the editor…">
+            <PostEditorPage />
+          </LazyRoute>
+        ),
+      },
+      {
+        path: 'posts/:slug',
+        element: (
+          <LazyRoute what="This project" label="Loading the project…">
+            <PostDetailPage />
+          </LazyRoute>
+        ),
+      },
+      {
+        path: 'u/:userId',
+        element: (
+          <LazyRoute what="This profile" label="Loading the profile…">
+            <ProfilePage />
+          </LazyRoute>
+        ),
+      },
       {
         path: 'rooms',
         element: (
