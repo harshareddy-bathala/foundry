@@ -24,6 +24,14 @@ export const ERROR_CODES = [
   'INVITE_ALREADY_PENDING',
   'INVITE_NOT_PENDING',
   'SOLE_OWNER',
+  // Posts & teams (Phase 1)
+  'POST_NOT_EDITABLE',
+  'POST_NOT_DELETABLE',
+  'INVALID_STATUS_TRANSITION',
+  'NOT_POST_AUTHOR',
+  'ALREADY_ON_TEAM',
+  'TEAM_INVITE_NOT_PENDING',
+  'FEED_MODE_UNAVAILABLE',
 ] as const;
 
 export type AppErrorCode = (typeof ERROR_CODES)[number];

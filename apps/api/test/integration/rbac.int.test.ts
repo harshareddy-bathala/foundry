@@ -18,6 +18,18 @@ const ONBOARDING_PAYLOAD = {
   semester: 4,
 };
 
+// A valid body, so a role that IS allowed through fails validation or 404s
+// (both < 403) rather than passing for the wrong reason.
+const VALID_POST_PAYLOAD = {
+  title: 'RBAC Probe Project',
+  description:
+    'A placeholder project body long enough to clear the hundred-character floor that ' +
+    'FR-POST-01 puts on every description, so that only the role gate can reject this.',
+  projectType: 'weekend',
+  department: 'CSE',
+  semesterBuilt: 3,
+};
+
 const MATRIX: RbacCase[] = [
   { route: '/api/auth/me', method: 'GET', allowed: ['student', 'faculty', 'alumni', 'admin'] },
   {
@@ -25,6 +37,18 @@ const MATRIX: RbacCase[] = [
     method: 'POST',
     payload: ONBOARDING_PAYLOAD,
     allowed: ['student'],
+  },
+  // Posts are student-authored (SRS §3.2). Alumni read the archive and comment;
+  // they never create posts. Faculty grade work, they do not submit it.
+  { route: '/api/posts', method: 'POST', payload: VALID_POST_PAYLOAD, allowed: ['student'] },
+  { route: '/api/team-invites', method: 'GET', allowed: ['student'] },
+  // Reading is open to every authenticated account: alumni browse the archive
+  // (SRS §3.3) and faculty browse it before grading.
+  { route: '/api/feed', method: 'GET', allowed: ['student', 'faculty', 'alumni', 'admin'] },
+  {
+    route: '/api/users/search?q=someone',
+    method: 'GET',
+    allowed: ['student', 'faculty', 'alumni', 'admin'],
   },
 ];
 

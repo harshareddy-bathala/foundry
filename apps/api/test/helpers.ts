@@ -112,7 +112,9 @@ export async function buildTestApp(): Promise<TestContext> {
       return { id: user.id, email, token: await jwt.sign({ sub: user.id, role }) };
     },
     async resetDb() {
-      await db.execute(sql`TRUNCATE TABLE users, refresh_tokens, email_tokens RESTART IDENTITY CASCADE`);
+      await db.execute(
+        sql`TRUNCATE TABLE users, refresh_tokens, email_tokens, posts, team_members, notifications RESTART IDENTITY CASCADE`,
+      );
     },
     async close() {
       await app.close();

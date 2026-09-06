@@ -12,10 +12,16 @@ import { createRoomServerClient, type RoomServerClient } from './lib/room-server
 import { createAuthGuards } from './plugins/auth.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 import { authRoutes } from './routes/auth.routes.js';
+import { feedRoutes } from './routes/feed.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
+import { postsRoutes } from './routes/posts.routes.js';
 import { roomsRoutes } from './routes/rooms.routes.js';
+import { usersRoutes } from './routes/users.routes.js';
 import { createAuthService } from './services/auth.service.js';
+import { createFeedService } from './services/feed.service.js';
+import { createPostsService } from './services/posts.service.js';
 import { createRoomsService } from './services/rooms.service.js';
+import { createUsersService } from './services/users.service.js';
 
 export type BuildAppDeps = {
   env: Env;
@@ -61,12 +67,20 @@ export async function buildApp({
     db,
     roomServer: roomServer ?? createRoomServerClient(env, app.log),
   });
+  // The feed and profiles both render post cards, so they borrow the posts
+  // service's projection rather than each growing their own copy of it.
+  const postsService = createPostsService({ db });
+  const feedService = createFeedService({ db, postsService });
+  const usersService = createUsersService({ db, postsService });
 
   await app.register(
     async (api) => {
       healthRoutes(api, { db });
       authRoutes(api, { service: authService, guards, env });
       roomsRoutes(api, { service: roomsService, guards });
+      postsRoutes(api, { service: postsService, guards });
+      feedRoutes(api, { service: feedService, guards });
+      usersRoutes(api, { service: usersService, guards });
     },
     { prefix: '/api' },
   );

@@ -161,31 +161,3 @@ export type RoomInviteDto = {
 };
 
 export type InvitesResponse = { invites: RoomInviteDto[] };
-
-export const NOTIFICATION_KINDS = [
-  'room_invite',
-  'room_invite_accepted',
-  'room_member_removed',
-  'room_deleted',
-  'room_ownership_transferred',
-] as const;
-export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
-
-export type NotificationDto = {
-  id: string;
-  kind: NotificationKind;
-  /** Kind-specific; the bell reads roomName/actorName/inviteId when present. */
-  payload: {
-    roomId?: string;
-    roomName?: string;
-    actorName?: string;
-    inviteId?: string;
-  };
-  readAt: string | null;
-  createdAt: string;
-};
-
-export type NotificationsResponse = {
-  notifications: NotificationDto[];
-  unreadCount: number;
-};

@@ -15,6 +15,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 export const userRole = pgEnum('user_role', ['student', 'faculty', 'alumni', 'admin']);
@@ -82,6 +83,132 @@ export const emailTokens = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// Shared vocabulary
+// ---------------------------------------------------------------------------
+
+// One tag list for posts and rooms, deliberately: SRS FR-POST-02 asks for "the
+// same list used in rooms" so a feed filter and a room's context header line
+// up. Declared here because both blocks below reference it. Canonical copy of
+// the values lives in packages/protocol/src/events.ts (the wire contract).
+export const domainTag = pgEnum('domain_tag', [
+  'Education',
+  'Healthcare',
+  'Fintech',
+  'Logistics',
+  'Government',
+  'Social',
+  'Productivity',
+  'Other',
+]);
+
+// ---------------------------------------------------------------------------
+// Posts, teams and profiles (Phase 1)
+// ---------------------------------------------------------------------------
+
+export const postStatus = pgEnum('post_status', ['draft', 'published', 'submitted', 'graded']);
+export const projectType = pgEnum('project_type', ['weekend', 'mini', 'final_year']);
+export const teamStatus = pgEnum('team_status', ['pending', 'accepted', 'declined']);
+
+// The archive itself (FR-POST-01/02). Three groups of columns are created here
+// but written by LATER phases, so `posts` needs one migration instead of three:
+//   * parent_post_id / fork_rationale / fork_count — lineage, Phase 2
+//   * upvote_count / comment_count — social, Phase 2 (the post card reads them
+//     today and would otherwise need a null-vs-zero distinction that means
+//     nothing to a reader)
+//   * frozen_demo_url is written NOW (FR-POST-05) but grading itself is Phase 3.
+//
+// `domain` reuses the shared domainTag enum declared above.
+export const posts = pgTable(
+  'posts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // RESTRICT, not cascade: a post is the archive's unit of record. Deleting
+    // an author must fail loudly rather than silently erase their work and
+    // every fork's parent link with it.
+    authorId: uuid('author_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    title: text('title').notNull(),
+    // FR-POST-06. Generated once at creation and never regenerated — a
+    // shareable link that changes when the title is edited is not shareable.
+    slug: text('slug').notNull().unique(),
+    description: text('description').notNull(),
+    projectType: projectType('project_type').notNull(),
+    // FR-POST-04. Every transition goes through the table in posts.service.ts;
+    // nothing else assigns this column.
+    status: postStatus('status').notNull().default('draft'),
+    department: text('department').notNull(),
+    semesterBuilt: integer('semester_built').notNull(),
+    domain: domainTag('domain'),
+    techStack: text('tech_stack').array().notNull().default(sql`'{}'::text[]`),
+    githubUrl: text('github_url'),
+    demoUrl: text('demo_url'),
+    demoVideoUrl: text('demo_video_url'),
+    // An external link for now, like demo_video_url. Uploading (sharp re-encode,
+    // Nginx-served) waits for the droplet — see PROGRESS.md deviations.
+    coverImageUrl: text('cover_image_url'),
+    // FR-POST-05: a plain string copy of demo_url taken on the FIRST submit and
+    // never written again, not even by a later submit. Withdraw keeps it.
+    frozenDemoUrl: text('frozen_demo_url'),
+    // The feed orders on this, not created_at: a project drafted in March and
+    // published in July belongs at the top of Latest, not buried in March.
+    // NULL for anything that has never been published.
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    // --- Lineage (Phase 2) — columns only, no code writes these yet ---
+    // SET NULL rather than cascade: deleting a parent orphans its forks, it
+    // does not delete other students' work (FR-LINEAGE-06).
+    parentPostId: uuid('parent_post_id').references((): AnyPgColumn => posts.id, {
+      onDelete: 'set null',
+    }),
+    forkRationale: text('fork_rationale'),
+    forkCount: integer('fork_count').notNull().default(0),
+    // --- Social (Phase 2) — denormalised counters read by the post card ---
+    upvoteCount: integer('upvote_count').notNull().default(0),
+    commentCount: integer('comment_count').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // The Latest feed's only query: published rows, newest first.
+    index('posts_status_published_idx').on(t.status, t.publishedAt.desc()),
+    index('posts_author_idx').on(t.authorId),
+    index('posts_department_idx').on(t.department),
+    index('posts_parent_idx').on(t.parentPostId),
+    index('posts_tech_stack_idx').using('gin', t.techStack),
+  ],
+);
+
+// FR-TEAM-01/02. Only `accepted` rows are ever returned by any DTO: pending and
+// declined invitations are visible to the invitee alone, never to the post's
+// readers and never to the author as a public list.
+export const teamMembers = pgTable(
+  'team_members',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    postId: uuid('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: teamStatus('status').notNull().default('pending'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    respondedAt: timestamp('responded_at', { withTimezone: true }),
+  },
+  (t) => [
+    // One row per person per post. Unlike room invites this is NOT partial:
+    // a declined invitation is a standing answer, and re-asking is a
+    // conversation to have in person, not a button to press again.
+    uniqueIndex('team_members_post_user_idx').on(t.postId, t.userId),
+    index('team_members_user_status_idx').on(t.userId, t.status),
+  ],
+);
+
+export type PostRow = typeof posts.$inferSelect;
+export type NewPostRow = typeof posts.$inferInsert;
+export type TeamMemberRow = typeof teamMembers.$inferSelect;
+
+// ---------------------------------------------------------------------------
 // Rooms multi-map world (rooms build plan Phase 4)
 // ---------------------------------------------------------------------------
 
@@ -93,16 +220,6 @@ export const projectStage = pgEnum('project_stage', [
   'building',
   'testing',
   'complete',
-]);
-export const domainTag = pgEnum('domain_tag', [
-  'Education',
-  'Healthcare',
-  'Fintech',
-  'Logistics',
-  'Government',
-  'Social',
-  'Productivity',
-  'Other',
 ]);
 
 export const roomVisibility = pgEnum('room_visibility', ['public', 'private']);
@@ -240,7 +357,12 @@ export type NotificationKind =
   | 'room_invite_accepted'
   | 'room_member_removed'
   | 'room_deleted'
-  | 'room_ownership_transferred';
+  | 'room_ownership_transferred'
+  // Phase 1 (FR-TEAM-01/02). Added without a migration, which is the whole
+  // reason `kind` is text rather than an enum.
+  | 'team_invite'
+  | 'team_invite_accepted'
+  | 'post_published';
 
 export const notifications = pgTable(
   'notifications',
