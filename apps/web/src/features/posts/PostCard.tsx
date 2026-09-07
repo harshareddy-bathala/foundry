@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Github, GitFork, Heart, MessageSquare } from 'lucide-react';
+import { ArrowBigUp, ExternalLink, Github, GitFork, MessageSquare } from 'lucide-react';
 import type { PostCardDto } from '@retry/types';
 import { PROJECT_TYPE_LABELS } from '@retry/types';
 import { cn } from '../../lib/cn.js';
 import { formatWhen } from '../../lib/when.js';
+import { useAuth } from '../auth/AuthContext.js';
+import { SaveButton, UpvoteButton, usePostSocial } from './social.js';
 
 /**
  * FR-POST-09, laid out the way the design lays it out — and the order matters,
@@ -150,7 +152,7 @@ function Cover({ url, title }: { url: string | null; title: string }) {
   );
 }
 
-/** Counters are Phase 2. Until something can change them, they are read-only. */
+/** A number nobody can change from here — comments and forks live on the page. */
 function Counter({ icon, value, label }: { icon: ReactNode; value: number; label: string }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-muted" title={label}>
@@ -164,6 +166,11 @@ function Counter({ icon, value, label }: { icon: ReactNode; value: number; label
 export function PostCard({ post }: { post: PostCardDto }) {
   const href = `/posts/${post.slug}`;
   const teammates = post.team.length;
+  const { user } = useAuth();
+  const social = usePostSocial(post);
+  // An admin account is an operational identity: it manages accounts and takes
+  // no part in the archive, so it sees the numbers and presses nothing.
+  const canParticipate = user !== null && user.role !== 'admin';
 
   return (
     <article className="card-lift flex flex-col rounded-panel border border-edge bg-surface transition-colors hover:border-accent/40">
@@ -232,14 +239,37 @@ export function PostCard({ post }: { post: PostCardDto }) {
         )}
       </div>
 
-      <footer className="flex items-center gap-4 border-t border-edge px-3.5 py-2.5">
-        <Counter icon={<Heart size={14} aria-hidden />} value={post.upvoteCount} label="upvotes" />
-        <Counter
-          icon={<MessageSquare size={14} aria-hidden />}
-          value={post.commentCount}
-          label="comments"
-        />
-        <Counter icon={<GitFork size={14} aria-hidden />} value={post.forkCount} label="forks" />
+      <footer className="flex items-center gap-2.5 border-t border-edge px-3.5 py-2.5">
+        {/* Upvoting and saving happen from the feed, because that is where
+            reading happens. Everything else on this row is a number that only
+            the project's own page can change. */}
+        {canParticipate ? (
+          <>
+            <UpvoteButton
+              upvoted={social.upvoted}
+              count={social.upvoteCount}
+              onChange={social.setUpvote}
+            />
+            <SaveButton saved={social.saved} onChange={social.setSaved} />
+          </>
+        ) : (
+          <Counter
+            icon={<ArrowBigUp size={15} aria-hidden />}
+            value={post.upvoteCount}
+            label="upvotes"
+          />
+        )}
+        <Link
+          to={`${href}#comments`}
+          className="press inline-flex items-center gap-1.5 text-[12.5px] text-ink-muted transition-colors hover:text-ink"
+        >
+          <MessageSquare size={14} aria-hidden />
+          <span className="font-mono">{post.commentCount}</span>
+          <span className="sr-only">comments</span>
+        </Link>
+        {post.forkCount > 0 && (
+          <Counter icon={<GitFork size={14} aria-hidden />} value={post.forkCount} label="forks" />
+        )}
 
         <span className="ml-auto flex items-center gap-2.5">
           {post.githubUrl && (

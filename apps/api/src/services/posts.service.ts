@@ -943,7 +943,7 @@ export type PostsService = ReturnType<typeof createPostsService>;
  * the editor enforces. A title that arrives one character over its own maximum
  * greets the student with a validation error on a form they have not touched.
  */
-function forkTitle(parentTitle: string): string {
+export function forkTitle(parentTitle: string): string {
   const suffixed = `${parentTitle}${FORK_TITLE_SUFFIX}`;
   if (suffixed.length <= MAX_TITLE_LENGTH) return suffixed;
   const room = MAX_TITLE_LENGTH - FORK_TITLE_SUFFIX.length;
@@ -961,12 +961,17 @@ function forkTitle(parentTitle: string): string {
  * clears the 100-character floor honestly and leaves the page half-written on
  * purpose.
  */
-function forkDescription(parentTitle: string, parentAuthor: string, rationale: string): string {
+export function forkDescription(
+  parentTitle: string,
+  parentAuthor: string,
+  rationale: string,
+): string {
   return [
     `> Forked from **${parentTitle}** by ${parentAuthor}.`,
     '',
-    '## Why I forked it',
-    '',
+    // The rationale as a plain paragraph, with no heading above it. The card's
+    // excerpt strips Markdown, and a heading there becomes a stray fragment
+    // welded to the next sentence: "Why I forked it I want to replace…".
     rationale,
     '',
     '## What I changed',

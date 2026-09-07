@@ -1,13 +1,22 @@
 import type {
+  CommentDeleteResponse,
+  CommentResponse,
+  CommentsResponse,
+  CreateCommentInput,
   CreatePostInput,
   FeedFacetsDto,
   FeedFilters,
   FeedMode,
   FeedResponse,
+  ForkPostInput,
+  LineageResponse,
+  PostCardDto,
   PostDetailDto,
   ProfileResponse,
+  SaveToggleResponse,
   TeamInvitesResponse,
   UpdatePostInput,
+  UpvoteToggleResponse,
   UserSearchResponse,
 } from '@retry/types';
 import { api } from '../../lib/api.js';
@@ -29,6 +38,34 @@ export const postsApi = {
   invite: (id: string, email: string) => api.post<{ inviteId: string }>(`/posts/${id}/team`, { email }),
   removeMember: (id: string, userId: string) => api.del(`/posts/${id}/team/${userId}`),
   searchUsers: (q: string) => api.get<UserSearchResponse>(`/users/search?q=${encodeURIComponent(q)}`),
+  fork: (id: string, input: ForkPostInput) =>
+    api.post<{ post: PostDetailDto }>(`/posts/${id}/fork`, input),
+  lineage: (slugOrId: string) =>
+    api.get<LineageResponse>(`/posts/${encodeURIComponent(slugOrId)}/lineage`),
+};
+
+/**
+ * Social actions (FR-SOCIAL-01…05).
+ *
+ * Set rather than toggle, mirroring the API: the client asks for the state it
+ * wants, so a retried request cannot undo the thing it was retrying.
+ */
+export const socialApi = {
+  setUpvote: (id: string, upvoted: boolean) =>
+    upvoted
+      ? api.post<UpvoteToggleResponse>(`/posts/${id}/upvote`)
+      : api.del<UpvoteToggleResponse>(`/posts/${id}/upvote`),
+  setSave: (id: string, saved: boolean) =>
+    saved
+      ? api.post<SaveToggleResponse>(`/posts/${id}/save`)
+      : api.del<SaveToggleResponse>(`/posts/${id}/save`),
+  comments: (slugOrId: string) =>
+    api.get<CommentsResponse>(`/posts/${encodeURIComponent(slugOrId)}/comments`),
+  comment: (id: string, input: CreateCommentInput) =>
+    api.post<CommentResponse>(`/posts/${id}/comments`, input),
+  deleteComment: (commentId: string) =>
+    api.del<CommentDeleteResponse>(`/comments/${commentId}`),
+  saved: () => api.get<{ posts: PostCardDto[] }>('/users/me/saved'),
 };
 
 /**
@@ -77,4 +114,7 @@ export const postKeys = {
   facets: () => ['feed', 'facets'] as const,
   profile: (userId: string) => ['profile', userId] as const,
   teamInvites: () => ['team-invites'] as const,
+  comments: (slugOrId: string) => ['posts', slugOrId, 'comments'] as const,
+  lineage: (slugOrId: string) => ['posts', slugOrId, 'lineage'] as const,
+  saved: () => ['saved'] as const,
 };

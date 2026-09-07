@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowBigUp,
   ArrowLeft,
   ExternalLink,
   GitFork,
   Github,
-  Heart,
   MessageSquare,
   Pencil,
   Video,
@@ -23,27 +23,27 @@ import { useDocumentTitle } from '../../lib/title.js';
 import { formatWhen } from '../../lib/when.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { postsApi, postKeys, type PostAction } from './api.js';
+import { CommentThread } from './CommentThread.js';
+import { ForkDialog } from './ForkDialog.js';
+import { LineageBlock } from './LineageBlock.js';
 import { Avatar, StatusPill, Tag } from './PostCard.js';
+import { SaveButton, ShareButton, UpvoteButton, usePostSocial } from './social.js';
 
 /**
  * FR-POST-10, in the design's order: cover, title, author, tags, stats, body,
  * lineage, then the discussion tabs.
  *
- * The lineage block and the Comments tab are written now and fed nothing —
- * forking and comments are Phase 2. They are here rather than added later
- * because a page that grows a whole new section after launch is a page readers
- * have to re-learn, and because writing the empty state first is what stops the
- * feature from arriving without one.
+ * The action row sits above the body rather than below it. A reader who has
+ * just finished reading is not the only person who upvotes or forks — someone
+ * arriving from a shared link often knows already — and a control you have to
+ * scroll past four screens of Markdown to reach is a control most people never
+ * find.
  */
 
 type DetailTab = 'comments' | 'team';
 
 export default function PostDetailPage() {
   const { slug = '' } = useParams();
-  const { user } = useAuth();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [tab, setTab] = useState<DetailTab>('comments');
 
   const query = useQuery({
     queryKey: postKeys.detail(slug),
@@ -54,15 +54,8 @@ export default function PostDetailPage() {
   // The project's own name, so a tab full of projects is legible.
   useDocumentTitle(query.data?.post.title ?? (query.isError ? 'Project not found' : null));
 
-  const act = useMutation({
-    mutationFn: (action: PostAction) => postsApi.act(query.data?.post.id ?? '', action),
-    onSuccess: (data) => {
-      queryClient.setQueryData(postKeys.detail(slug), data);
-      void queryClient.invalidateQueries({ queryKey: ['feed'] });
-    },
-  });
-
   if (query.isPending) return <RouteFallback label="Loading the project…" />;
+
   if (query.isError) {
     const notFound = query.error instanceof ApiError && query.error.status === 404;
     return (
@@ -83,8 +76,35 @@ export default function PostDetailPage() {
     );
   }
 
-  const post = query.data.post;
+  return <PostDetailView post={query.data.post} slug={slug} />;
+}
+
+/**
+ * Everything below the fetch, split out for one unglamorous reason: the social
+ * controls need a hook that needs the post, and a hook cannot live after the
+ * loading and error returns above it.
+ */
+function PostDetailView({ post, slug }: { post: PostDetailDto; slug: string }) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<DetailTab>('comments');
+  const [forking, setForking] = useState(false);
+  const social = usePostSocial(post);
+
+  const act = useMutation({
+    mutationFn: (action: PostAction) => postsApi.act(post.id, action),
+    onSuccess: (data) => {
+      queryClient.setQueryData(postKeys.detail(slug), data);
+      void queryClient.invalidateQueries({ queryKey: ['feed'] });
+    },
+  });
+
   const isAuthor = user?.id === post.author.id;
+  // Admin accounts read the archive and take no part in it; forking authors a
+  // post, which is a student act (SRS §3.2).
+  const canParticipate = user !== null && user.role !== 'admin';
+  const canFork = user?.role === 'student' && post.status !== 'draft';
 
   const tabs: TabItem<DetailTab>[] = [
     { value: 'comments', label: 'Comments', badge: post.commentCount },
@@ -160,14 +180,42 @@ export default function PostDetailPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-edge py-2.5">
-          <Stat icon={<Heart size={15} aria-hidden />} value={post.upvoteCount} label="upvotes" />
-          <Stat
-            icon={<MessageSquare size={15} aria-hidden />}
-            value={post.commentCount}
-            label="comments"
-          />
-          <Stat icon={<GitFork size={15} aria-hidden />} value={post.forkCount} label="forks" />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-edge py-2.5">
+          {canParticipate ? (
+            <>
+              <UpvoteButton
+                size="md"
+                upvoted={social.upvoted}
+                count={social.upvoteCount}
+                onChange={social.setUpvote}
+              />
+              <SaveButton size="md" saved={social.saved} onChange={social.setSaved} />
+            </>
+          ) : (
+            <Stat
+              icon={<ArrowBigUp size={16} aria-hidden />}
+              value={post.upvoteCount}
+              label="upvotes"
+            />
+          )}
+          <ShareButton slug={post.slug} />
+          {canFork && (
+            <button
+              type="button"
+              onClick={() => setForking(true)}
+              className="press inline-flex items-center gap-1.5 rounded-pill border border-edge px-2.5 py-1 font-mono text-[12px] text-ink-muted transition-colors hover:border-accent/40 hover:text-ink"
+            >
+              <GitFork size={14} aria-hidden /> Fork
+            </button>
+          )}
+          <a
+            href="#comments"
+            className="press inline-flex items-center gap-1.5 text-[13px] text-ink-muted transition-colors hover:text-ink"
+          >
+            <MessageSquare size={15} aria-hidden />
+            <span className="font-mono">{post.commentCount}</span>
+            <span className="sr-only">comments</span>
+          </a>
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {post.demoUrl && (
@@ -208,33 +256,16 @@ export default function PostDetailPage() {
           published page has to render the same thing or the preview is a lie. */}
       <Markdown className="text-[15px]">{post.description}</Markdown>
 
-      {post.parent && (
-        <section className="flex flex-wrap items-center gap-3 rounded-panel border border-edge bg-surface px-4 py-3">
-          <span className="font-mono text-[10.5px] uppercase tracking-wide text-ink-muted">
-            Part of a lineage
-          </span>
-          <Link
-            to={`/posts/${post.parent.slug}`}
-            className="min-w-0 flex-1 truncate font-display text-[13.5px] font-medium text-ink hover:text-accent"
-          >
-            {post.parent.title}
-            <span className="ml-1.5 font-mono text-[11px] text-ink-muted">
-              @{post.parent.authorName}
-            </span>
-          </Link>
-          {post.forkCount > 0 && (
-            <span className="rounded-pill bg-well px-2.5 py-1 font-mono text-[11px] text-ink-muted">
-              +{post.forkCount} forks
-            </span>
-          )}
-        </section>
-      )}
-
       {post.forkRationale && (
+        // The fork's own reason for existing, in the author's words. Above the
+        // tree rather than inside it: the tree says what this came from, this
+        // says why, and they are two different questions.
         <blockquote className="border-l-2 border-accent/60 pl-4 text-[14px] italic text-ink-muted">
           {post.forkRationale}
         </blockquote>
       )}
+
+      <LineageBlock post={post} />
 
       {isAuthor && (
         <AuthorActions
@@ -246,16 +277,10 @@ export default function PostDetailPage() {
         />
       )}
 
-      <div className="flex flex-col gap-4">
+      <div id="comments" className="flex flex-col gap-4 scroll-mt-4">
         <Tabs items={tabs} value={tab} onChange={setTab} label="Project discussion" />
         {tab === 'comments' ? (
-          <EmptyState
-            title="Comments arrive with Phase 2."
-            icon={<MessageSquare size={20} strokeWidth={1.25} aria-hidden />}
-          >
-            Discussion, upvotes and forking land together — a comment thread with no way to answer
-            it is worse than none.
-          </EmptyState>
+          <CommentThread postId={post.id} slug={slug} canPost={canParticipate} />
         ) : post.team.length === 0 && post.pendingTeam.length === 0 ? (
           <EmptyState title="No teammates on this project." />
         ) : (
@@ -286,6 +311,8 @@ export default function PostDetailPage() {
           </div>
         )}
       </div>
+
+      {canFork && <ForkDialog post={post} open={forking} onOpenChange={setForking} />}
     </article>
   );
 }

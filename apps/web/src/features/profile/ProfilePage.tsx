@@ -4,13 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CalendarDays, FolderOpen, Plus } from 'lucide-react';
 import { buttonClass } from '../../components/ui.js';
 import { Button } from '../../components/ui/button.js';
-import { EmptyState, ErrorState, RouteFallback } from '../../components/ui/states.js';
+import { EmptyState, ErrorState, RouteFallback, SkeletonCards } from '../../components/ui/states.js';
 import { Tabs, type TabItem } from '../../components/ui/tabs.js';
 import { ApiError } from '../../lib/api.js';
 import { useDocumentTitle } from '../../lib/title.js';
 import { formatWhen } from '../../lib/when.js';
 import { useAuth } from '../auth/AuthContext.js';
-import { postKeys, profileApi } from '../posts/api.js';
+import { postKeys, profileApi, socialApi } from '../posts/api.js';
 import { Avatar, PostCard, Tag } from '../posts/PostCard.js';
 
 /**
@@ -23,7 +23,7 @@ import { Avatar, PostCard, Tag } from '../posts/PostCard.js';
  * its first day, which is a lie the design cannot have intended.
  */
 
-type ProfileTab = 'posts' | 'team' | 'drafts';
+type ProfileTab = 'posts' | 'team' | 'drafts' | 'saved';
 
 export default function ProfilePage() {
   const { userId = '' } = useParams();
@@ -38,6 +38,17 @@ export default function ProfilePage() {
   });
 
   useDocumentTitle(query.data?.profile.name ?? (query.isError ? 'Profile not found' : null));
+
+  /**
+   * FR-SOCIAL-05's Saved tab. A save is private, so this is only ever your own
+   * list — there is no `/users/:id/saved` to ask for someone else's, and the
+   * query does not run at all on another person's profile.
+   */
+  const saved = useQuery({
+    queryKey: postKeys.saved(),
+    queryFn: () => socialApi.saved().then((r) => r.posts),
+    enabled: isSelf,
+  });
 
   // Hooks before the early returns: an empty profile still has to obey the
   // rules of hooks.
@@ -82,10 +93,22 @@ export default function ProfilePage() {
     { value: 'team', label: 'Team Projects', badge: teamProjects.length },
     // Drafts exist only for the owner; the API returns an empty list to anyone
     // else, so the tab simply is not there rather than being there and empty.
-    ...(isSelf ? [{ value: 'drafts' as const, label: 'Drafts', badge: drafts.length }] : []),
+    ...(isSelf
+      ? [
+          { value: 'drafts' as const, label: 'Drafts', badge: drafts.length },
+          { value: 'saved' as const, label: 'Saved', badge: saved.data?.length },
+        ]
+      : []),
   ];
 
-  const shown = tab === 'posts' ? posts : tab === 'team' ? teamProjects : drafts;
+  const shown =
+    tab === 'posts'
+      ? posts
+      : tab === 'team'
+        ? teamProjects
+        : tab === 'drafts'
+          ? drafts
+          : (saved.data ?? []);
 
   return (
     <div className="flex flex-col gap-6">
@@ -155,12 +178,14 @@ export default function ProfilePage() {
       <div className="flex flex-col gap-4">
         <Tabs items={tabs} value={tab} onChange={setTab} label="Profile sections" />
 
-        {shown.length === 0 ? (
+        {tab === 'saved' && saved.isPending ? (
+          <SkeletonCards count={2} />
+        ) : shown.length === 0 ? (
           <EmptyState
             title={emptyTitle(tab, isSelf)}
             icon={<FolderOpen size={22} strokeWidth={1.25} aria-hidden />}
             action={
-              isSelf && tab !== 'team' ? (
+              isSelf && tab !== 'team' && tab !== 'saved' ? (
                 <Link to="/posts/new" className={buttonClass('primary', 'md')}>
                   <Plus size={15} aria-hidden /> New project
                 </Link>
@@ -169,7 +194,9 @@ export default function ProfilePage() {
           >
             {tab === 'drafts' && isSelf
               ? 'A draft is only ever visible to you and your teammates.'
-              : undefined}
+              : tab === 'saved'
+                ? 'Save a project from the feed and it waits for you here. Nobody is told.'
+                : undefined}
           </EmptyState>
         ) : (
           <div className="gap-4 md:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
@@ -186,6 +213,7 @@ export default function ProfilePage() {
 function emptyTitle(tab: ProfileTab, isSelf: boolean): string {
   if (tab === 'team') return isSelf ? 'You are not on anyone else’s team yet.' : 'No team projects.';
   if (tab === 'drafts') return 'No drafts in progress.';
+  if (tab === 'saved') return 'Nothing saved yet.';
   return isSelf ? 'You have not published anything yet.' : 'Nothing published yet.';
 }
 

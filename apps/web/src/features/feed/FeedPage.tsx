@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Plus, SearchX } from 'lucide-react';
+import { Plus, SearchX, UserCog } from 'lucide-react';
 import type { FeedFilters, FeedMode } from '@retry/types';
-import { FEED_MODES, IMPLEMENTED_FEED_MODES } from '@retry/types';
+import {
+  FEED_MODES,
+  FEED_MODE_DESCRIPTIONS,
+  FEED_MODE_LABELS,
+  IMPLEMENTED_FEED_MODES,
+} from '@retry/types';
 import { buttonClass } from '../../components/ui.js';
 import { EmptyState, ErrorState, SkeletonCards } from '../../components/ui/states.js';
 import { Tabs, type TabItem } from '../../components/ui/tabs.js';
@@ -15,27 +20,23 @@ import { PostCard } from '../posts/PostCard.js';
 import { FilterBar } from './FilterBar.js';
 
 /**
- * The feed (FR-FEED-02/03/04).
+ * The feed (FR-FEED-01/02/03/04).
  *
- * Two decisions worth stating.
+ * Three decisions worth stating.
  *
- * **The four ranked modes are shown and disabled, not hidden.** They need the
- * Redis recompute that lands in Phase 2. Hiding them would make the feed look
- * finished and then grow tabs later; showing them greyed says what the product
- * is going to be, and hovering explains when. Nothing is clickable that 409s.
+ * **All five modes are live.** The tab row used to render four of them
+ * disabled with "arrives in Phase 2"; they rank now. `isImplemented` stays
+ * because it is what turns an unbuilt mode into a disabled tab rather than a
+ * 409, and the Idea Hub will want the same thing.
+ *
+ * **Each mode says what it is.** A row of five nouns is five guesses — "For
+ * You" and "Discover" mean nothing until someone tells you, and the line under
+ * the tabs is cheaper than learning by clicking.
  *
  * **Filters live in the URL.** A filtered feed is a thing students send each
  * other ("everything CSE did in S6"), and a filter held in component state is a
  * link that arrives showing something else.
  */
-
-const MODE_LABELS: Record<FeedMode, string> = {
-  'for-you': 'For You',
-  department: 'Department',
-  discover: 'Discover',
-  trending: 'Trending',
-  latest: 'Latest',
-};
 
 // The prototype's order, which is not the enum's: Latest is the honest default
 // and sits last, where a reader lands when nothing else is ranked yet.
@@ -96,7 +97,7 @@ export default function FeedPage() {
     [mode, setParams],
   );
 
-  useDocumentTitle(filters.q ? `${filters.q} — search` : MODE_LABELS[mode]);
+  useDocumentTitle(filters.q ? `${filters.q} — search` : FEED_MODE_LABELS[mode]);
 
   const facets = useQuery({
     queryKey: postKeys.facets(),
@@ -135,10 +136,13 @@ export default function FeedPage() {
 
   const tabs: TabItem<FeedMode>[] = MODE_ORDER.map((value) => ({
     value,
-    label: MODE_LABELS[value],
+    label: FEED_MODE_LABELS[value],
     disabled: !isImplemented(value),
-    title: isImplemented(value) ? undefined : 'Ranked feeds arrive with Phase 2',
+    title: isImplemented(value) ? FEED_MODE_DESCRIPTIONS[value] : 'Not available yet',
   }));
+
+  // Only the first page carries it; every page of one scroll agrees anyway.
+  const needsProfile = feed.data?.pages[0]?.needsProfile;
 
   return (
     <div className="flex flex-col gap-5">
@@ -154,6 +158,25 @@ export default function FeedPage() {
         }}
       />
 
+      <p className="-mt-2 text-[13px] text-ink-muted">{FEED_MODE_DESCRIPTIONS[mode]}</p>
+
+      {/* The server says when a mode could not be personalised, because only
+          the server knows the difference between "no projects" and "we do not
+          know which department you are in". */}
+      {needsProfile === 'department' && (
+        <div className="flex flex-wrap items-center gap-3 rounded-panel border border-edge bg-well px-4 py-3">
+          <UserCog size={16} aria-hidden className="shrink-0 text-ink-muted" />
+          <p className="min-w-0 flex-1 text-[13px] text-ink-muted">
+            {mode === 'department'
+              ? 'This tab shows your own department — your profile does not say which one that is yet.'
+              : 'Add your department to your profile and this ranking gets a lot better.'}
+          </p>
+          <Link to="/onboarding" className={buttonClass('secondary', 'sm')}>
+            Add it
+          </Link>
+        </div>
+      )}
+
       <FilterBar facets={facets.data} filters={filters} onChange={setFilters} />
 
       {feed.isError ? (
@@ -167,7 +190,7 @@ export default function FeedPage() {
           <SkeletonCards count={4} />
         </FeedGrid>
       ) : posts.length === 0 ? (
-        filtered ? (
+        needsProfile === 'department' && mode === 'department' ? null : filtered ? (
           <EmptyState
             title="No project matches those filters."
             icon={<SearchX size={22} strokeWidth={1.25} aria-hidden />}
