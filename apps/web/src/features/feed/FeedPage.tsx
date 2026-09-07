@@ -1,28 +1,109 @@
-import { useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Plus, SearchX } from 'lucide-react';
+import type { FeedFilters, FeedMode } from '@retry/types';
+import { FEED_MODES, IMPLEMENTED_FEED_MODES } from '@retry/types';
 import { buttonClass } from '../../components/ui.js';
 import { EmptyState, ErrorState, SkeletonCards } from '../../components/ui/states.js';
+import { Tabs, type TabItem } from '../../components/ui/tabs.js';
 import { ApiError } from '../../lib/api.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { feedApi, postKeys } from '../posts/api.js';
 import { PostCard } from '../posts/PostCard.js';
+import { FilterBar } from './FilterBar.js';
 
 /**
- * The Latest feed (FR-FEED-02 latest mode, FR-FEED-04 infinite scroll).
+ * The feed (FR-FEED-02/03/04).
  *
- * Paging is keyset, so `getNextPageParam` hands back the server's opaque cursor
- * rather than a page number — the server refuses to invent one, because an
- * offset feed repeats a post whenever someone publishes mid-scroll.
+ * Two decisions worth stating.
+ *
+ * **The four ranked modes are shown and disabled, not hidden.** They need the
+ * Redis recompute that lands in Phase 2. Hiding them would make the feed look
+ * finished and then grow tabs later; showing them greyed says what the product
+ * is going to be, and hovering explains when. Nothing is clickable that 409s.
+ *
+ * **Filters live in the URL.** A filtered feed is a thing students send each
+ * other ("everything CSE did in S6"), and a filter held in component state is a
+ * link that arrives showing something else.
  */
+
+const MODE_LABELS: Record<FeedMode, string> = {
+  'for-you': 'For You',
+  department: 'Department',
+  discover: 'Discover',
+  trending: 'Trending',
+  latest: 'Latest',
+};
+
+// The prototype's order, which is not the enum's: Latest is the honest default
+// and sits last, where a reader lands when nothing else is ranked yet.
+const MODE_ORDER: readonly FeedMode[] = [
+  'for-you',
+  'department',
+  'discover',
+  'trending',
+  'latest',
+];
+
+function isImplemented(mode: FeedMode): boolean {
+  return (IMPLEMENTED_FEED_MODES as readonly FeedMode[]).includes(mode);
+}
+
+/** URL → filters. Unknown or malformed values are dropped, never thrown on. */
+function readFilters(params: URLSearchParams): FeedFilters {
+  const semester = Number(params.get('semester'));
+  const tech = params.getAll('tech').filter(Boolean).slice(0, 5);
+  return {
+    department: params.get('department') ?? undefined,
+    projectType: (params.get('projectType') as FeedFilters['projectType']) ?? undefined,
+    domain: (params.get('domain') as FeedFilters['domain']) ?? undefined,
+    semester: Number.isInteger(semester) && semester >= 1 && semester <= 8 ? semester : undefined,
+    tech: tech.length > 0 ? tech : undefined,
+    q: params.get('q') ?? undefined,
+  };
+}
+
 export default function FeedPage() {
   const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
+  const mode: FeedMode = (() => {
+    const raw = params.get('mode') as FeedMode | null;
+    return raw && FEED_MODES.includes(raw) && isImplemented(raw) ? raw : 'latest';
+  })();
+
+  // Re-derived from the URL rather than mirrored in state, so Back moves the
+  // feed rather than only the address bar.
+  const filters = useMemo(() => readFilters(params), [params]);
+
+  const setFilters = useCallback(
+    (next: FeedFilters) => {
+      const search = new URLSearchParams();
+      if (mode !== 'latest') search.set('mode', mode);
+      if (next.department) search.set('department', next.department);
+      if (next.projectType) search.set('projectType', next.projectType);
+      if (next.domain) search.set('domain', next.domain);
+      if (next.semester !== undefined) search.set('semester', String(next.semester));
+      if (next.q) search.set('q', next.q);
+      for (const tech of next.tech ?? []) search.append('tech', tech);
+      // replace, not push: typing in the search box must not bury the previous
+      // page under twenty history entries.
+      setParams(search, { replace: true });
+    },
+    [mode, setParams],
+  );
+
+  const facets = useQuery({
+    queryKey: postKeys.facets(),
+    queryFn: () => feedApi.facets().then((r) => r.facets),
+    staleTime: 60_000,
+  });
+
   const feed = useInfiniteQuery({
-    queryKey: postKeys.feed(),
-    queryFn: ({ pageParam }) => feedApi.latest(pageParam),
+    queryKey: postKeys.feed(mode, filters),
+    queryFn: ({ pageParam }) => feedApi.page(mode, filters, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
   });
@@ -47,13 +128,30 @@ export default function FeedPage() {
 
   const posts = feed.data?.pages.flatMap((page) => page.items) ?? [];
   const canPost = user?.role === 'student';
+  const filtered = Object.values(filters).some((v) => v !== undefined);
+
+  const tabs: TabItem<FeedMode>[] = MODE_ORDER.map((value) => ({
+    value,
+    label: MODE_LABELS[value],
+    disabled: !isImplemented(value),
+    title: isImplemented(value) ? undefined : 'Ranked feeds arrive with Phase 2',
+  }));
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-display text-xl font-semibold text-ink">Latest</h1>
-        <p className="text-sm text-ink-muted">Everything the college has published, newest first.</p>
-      </div>
+    <div className="flex flex-col gap-5">
+      <Tabs
+        items={tabs}
+        value={mode}
+        label="Feed mode"
+        onChange={(next) => {
+          const search = new URLSearchParams(params);
+          if (next === 'latest') search.delete('mode');
+          else search.set('mode', next);
+          setParams(search, { replace: true });
+        }}
+      />
+
+      <FilterBar facets={facets.data} filters={filters} onChange={setFilters} />
 
       {feed.isError ? (
         <ErrorState
@@ -62,37 +160,76 @@ export default function FeedPage() {
           onRetry={() => void feed.refetch()}
         />
       ) : feed.isPending ? (
-        <SkeletonCards count={4} />
+        <FeedGrid>
+          <SkeletonCards count={4} />
+        </FeedGrid>
       ) : posts.length === 0 ? (
-        <EmptyState
-          title="Nothing has been published yet."
-          action={
-            canPost ? (
-              <Link to="/posts/new" className={buttonClass('primary', 'md')}>
-                <Plus size={15} aria-hidden /> Post the first project
-              </Link>
-            ) : undefined
-          }
-        >
-          {canPost
-            ? 'Every archive starts empty. Yours does not have to stay that way.'
-            : 'Students have not posted anything yet. Check back soon.'}
-        </EmptyState>
+        filtered ? (
+          <EmptyState
+            title="No project matches those filters."
+            icon={<SearchX size={22} strokeWidth={1.25} aria-hidden />}
+            action={
+              <button
+                type="button"
+                onClick={() => setFilters({})}
+                className={buttonClass('secondary', 'md')}
+              >
+                Clear filters
+              </button>
+            }
+          >
+            The archive has {facets.data?.total ?? 0} published project
+            {facets.data?.total === 1 ? '' : 's'} — try widening one of them.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            title="Nothing has been published yet."
+            action={
+              canPost ? (
+                <Link to="/posts/new" className={buttonClass('primary', 'md')}>
+                  <Plus size={15} aria-hidden /> Post the first project
+                </Link>
+              ) : undefined
+            }
+          >
+            {canPost
+              ? 'Every archive starts empty. Yours does not have to stay that way.'
+              : 'Students have not posted anything yet. Check back soon.'}
+          </EmptyState>
+        )
       ) : (
-        <div className="flex flex-col gap-4">
+        <FeedGrid>
           {posts.map((post) => (
             <PostCard key={post.id} post={post} />
           ))}
-        </div>
+        </FeedGrid>
       )}
 
       <div ref={sentinelRef} aria-hidden className="h-px" />
-      {isFetchingNextPage && <SkeletonCards count={1} />}
+      {isFetchingNextPage && (
+        <FeedGrid>
+          <SkeletonCards count={2} />
+        </FeedGrid>
+      )}
       {!feed.isPending && !hasNextPage && posts.length > 0 && (
-        <p className="text-center font-mono text-[11px] text-ink-muted">
+        <p className="py-2 text-center font-mono text-[11px] text-ink-muted">
           That&apos;s everything — you&apos;re all caught up.
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * Two columns from the `md` breakpoint, as the design has it.
+ *
+ * Columns rather than a row-aligned grid: cards differ in height (a cover, a
+ * two-line title, four tags or none), and a row grid stretches every card in a
+ * row to the tallest one, which leaves a band of dead space under the short
+ * ones. `columns` lets each card be its own height.
+ */
+function FeedGrid({ children }: { children: ReactNode }) {
+  return (
+    <div className="gap-4 md:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">{children}</div>
   );
 }

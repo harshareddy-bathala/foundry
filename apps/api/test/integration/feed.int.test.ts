@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import type { FeedResponse, PostDetailDto } from '@retry/types';
+import type { FeedFacetsDto, FeedResponse, PostDetailDto } from '@retry/types';
 import { buildTestApp, hasTestDb, type TestContext } from '../helpers.js';
 
 // The Latest feed (FR-FEED-02 latest mode, FR-FEED-04 paging). The paging tests
@@ -201,5 +201,138 @@ describe.skipIf(!hasTestDb)('feed', () => {
     expect(card).not.toHaveProperty('description');
     expect(card?.excerpt.length).toBeLessThanOrEqual(181);
     expect(card?.excerpt.startsWith('A project description long enough')).toBe(true);
+  });
+
+  // FR-FEED-03. Filters run against the same keyset query as the unfiltered
+  // feed, which is the part worth testing: narrowing a list must not quietly
+  // turn its paging back into an offset.
+  describe('filters', () => {
+    /** Three posts that differ in exactly one facet each. */
+    const seedThree = async (token: string) => {
+      const specs = [
+        { title: 'CS Mini Web', department: 'Computer Science', projectType: 'mini', semesterBuilt: 4, domain: 'Education', techStack: ['React', 'Node.js'] },
+        { title: 'ECE Weekend Rig', department: 'Electronics', projectType: 'weekend', semesterBuilt: 7, domain: 'Other', techStack: ['C++', 'Arduino'] },
+        { title: 'CS Final Ledger', department: 'Computer Science', projectType: 'final_year', semesterBuilt: 6, domain: 'Fintech', techStack: ['React', 'PostgreSQL'] },
+      ];
+      for (const spec of specs) {
+        const res = await post(token, '/api/posts', { description: BODY, ...spec });
+        expect(res.statusCode).toBe(201);
+        const created = (res.json() as { post: PostDetailDto }).post;
+        await post(token, `/api/posts/${created.id}/publish`);
+      }
+    };
+
+    const titles = async (token: string, query: string) =>
+      ((await get(token, `/api/feed?${query}`)).json() as FeedResponse).items.map((p) => p.title);
+
+    it('narrows by department, type, semester and domain', async () => {
+      const student = await ctx.seedUser('student');
+      await seedThree(student.token);
+
+      expect(await titles(student.token, 'department=Computer%20Science')).toEqual([
+        'CS Final Ledger',
+        'CS Mini Web',
+      ]);
+      expect(await titles(student.token, 'projectType=weekend')).toEqual(['ECE Weekend Rig']);
+      expect(await titles(student.token, 'semester=6')).toEqual(['CS Final Ledger']);
+      expect(await titles(student.token, 'domain=Fintech')).toEqual(['CS Final Ledger']);
+    });
+
+    it('combines filters with AND, and tech tags with OR', async () => {
+      const student = await ctx.seedUser('student');
+      await seedThree(student.token);
+
+      // Two filters narrow to their intersection.
+      expect(
+        await titles(student.token, 'department=Computer%20Science&projectType=mini'),
+      ).toEqual(['CS Mini Web']);
+
+      // Several tech tags widen: "show me these" means either, not both.
+      expect(await titles(student.token, 'tech=Arduino&tech=PostgreSQL')).toEqual([
+        'CS Final Ledger',
+        'ECE Weekend Rig',
+      ]);
+    });
+
+    it('searches titles and descriptions, and treats % as a character not a wildcard', async () => {
+      const student = await ctx.seedUser('student');
+      await seedThree(student.token);
+
+      expect(await titles(student.token, 'q=ledger')).toEqual(['CS Final Ledger']);
+      // Every body contains this phrase, so search reaches the description too.
+      expect((await titles(student.token, 'q=hundred-character')).length).toBe(3);
+      // Unescaped, '%%' becomes LIKE '%%%%' and matches every row. Escaped, it
+      // is two literal percent signs, which no post contains.
+      expect(await titles(student.token, 'q=%25%25')).toEqual([]);
+    });
+
+    it('pages a filtered feed on the same keyset cursor', async () => {
+      const student = await ctx.seedUser('student');
+      await seedThree(student.token);
+
+      const first = (await get(
+        student.token,
+        '/api/feed?department=Computer%20Science&limit=1',
+      )).json() as FeedResponse;
+      expect(first.items.map((p) => p.title)).toEqual(['CS Final Ledger']);
+      expect(first.nextCursor).toBeTruthy();
+
+      const second = (await get(
+        student.token,
+        `/api/feed?department=Computer%20Science&limit=1&cursor=${encodeURIComponent(first.nextCursor ?? '')}`,
+      )).json() as FeedResponse;
+      // The filter survives the cursor: the Electronics post must not reappear.
+      expect(second.items.map((p) => p.title)).toEqual(['CS Mini Web']);
+      expect(second.nextCursor).toBeNull();
+    });
+  });
+
+  describe('facets', () => {
+    it('counts only what the archive actually holds', async () => {
+      const student = await ctx.seedUser('student');
+      const published = await seedPost(student.token, 'A Published Project');
+      await seedPost(student.token, 'A Hidden Draft', false);
+
+      const { facets } = (await get(student.token, '/api/feed/facets')).json() as {
+        facets: FeedFacetsDto;
+      };
+
+      // The draft is in neither the total nor any bucket — offering a filter
+      // that returns nothing is the failure this endpoint exists to prevent.
+      expect(facets.total).toBe(1);
+      expect(facets.departments).toEqual([{ value: 'Computer Science', count: 1 }]);
+      expect(facets.projectTypes).toEqual([{ value: 'mini', count: 1 }]);
+      expect(facets.semesters).toEqual([{ value: 4, count: 1 }]);
+      expect(published.domain).toBeNull();
+      // A post with no domain groups as null, which is not a filter value.
+      expect(facets.domains).toEqual([]);
+    });
+
+    it('unnests tech tags and orders them by how often they are used', async () => {
+      const student = await ctx.seedUser('student');
+      for (const [title, techStack] of [
+        ['One', ['React', 'Go']],
+        ['Two', ['React']],
+      ] as const) {
+        const res = await post(student.token, '/api/posts', {
+          title: `Tech Project ${title}`,
+          description: BODY,
+          projectType: 'mini',
+          department: 'Computer Science',
+          semesterBuilt: 4,
+          techStack: [...techStack],
+        });
+        const created = (res.json() as { post: PostDetailDto }).post;
+        await post(student.token, `/api/posts/${created.id}/publish`);
+      }
+
+      const { facets } = (await get(student.token, '/api/feed/facets')).json() as {
+        facets: FeedFacetsDto;
+      };
+      expect(facets.tech).toEqual([
+        { value: 'React', count: 2 },
+        { value: 'Go', count: 1 },
+      ]);
+    });
   });
 });

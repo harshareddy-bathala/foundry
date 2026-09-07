@@ -36,10 +36,10 @@ export function TeamSection({ post, slugKey }: { post: PostDetailDto; slugKey: s
 
   return (
     <section className="flex flex-col gap-3 rounded-panel border border-edge bg-well p-4">
-      <h2 className="font-display text-sm font-semibold text-ink">Team</h2>
+      <h2 className="font-display text-[14px] font-semibold tracking-tight text-ink">Team</h2>
 
       {post.team.length === 0 && post.pendingTeam.length === 0 && (
-        <p className="text-xs text-ink-muted">
+        <p className="text-[12.5px] leading-relaxed text-ink-muted">
           Working with someone? Invite them and the project appears on their profile too.
         </p>
       )}
@@ -77,25 +77,34 @@ export function TeamSection({ post, slugKey }: { post: PostDetailDto; slugKey: s
         </div>
       ))}
 
-      <form
-        className="flex flex-col gap-2 sm:flex-row"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (email.trim()) invite.mutate();
-        }}
-      >
+      {/* Not a <form>. This panel lives inside the editor's form, and a nested
+          form is invalid HTML — the browser drops the inner one, so Enter here
+          would submit the whole project instead of sending the invitation.
+          Enter is wired to the input directly instead. */}
+      <div className="flex flex-col gap-2">
         <input
           type="email"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            if (email.trim()) invite.mutate();
+          }}
           placeholder="teammate@nttf.co.in"
           aria-label="Teammate's college email"
-          className="min-w-0 flex-1 rounded-control border border-edge bg-well px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
+          className="h-9 w-full min-w-0 rounded-control border border-edge bg-page px-3 text-[13.5px] text-ink placeholder:text-ink-muted/60 focus:border-accent/60 focus:outline-none"
         />
-        <Button type="submit" size="sm" disabled={invite.isPending || email.trim().length === 0}>
-          <UserPlus size={14} aria-hidden /> Invite
+        <Button
+          type="button"
+          size="sm"
+          className="self-start"
+          disabled={invite.isPending || email.trim().length === 0}
+          onClick={() => email.trim() && invite.mutate()}
+        >
+          <UserPlus size={14} aria-hidden /> {invite.isPending ? 'Inviting…' : 'Invite'}
         </Button>
-      </form>
+      </div>
 
       {invite.isError && (
         <p className="text-xs text-danger">

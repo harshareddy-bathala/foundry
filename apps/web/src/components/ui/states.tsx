@@ -42,30 +42,54 @@ export function SkeletonList({ rows = 3, className }: { rows?: number; className
 }
 
 /**
- * A feed of post cards, mid-load.
+ * Post cards, mid-load.
  *
- * Shaped like the card it replaces — cover band, title, meta row, tag row —
- * because a skeleton whose proportions are wrong produces a visible jump when
- * the real content lands, which is the thing skeletons exist to avoid.
+ * Shaped like the card it replaces — author row, 16:9 cover band, title, tags,
+ * footer — because a skeleton whose proportions are wrong produces a visible
+ * jump when the real content lands, which is the thing skeletons exist to
+ * avoid.
+ *
+ * Returns bare cards rather than a wrapper, so it drops straight into the
+ * feed's column layout instead of becoming one tall un-splittable block.
  */
 export function SkeletonCards({ count = 3 }: { count?: number }) {
   return (
-    <div className="flex flex-col gap-4" role="status" aria-label="Loading projects">
+    <>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="rounded-panel border border-edge bg-surface p-4">
-          <Skeleton className="h-5 w-1/2" />
-          <div className="mt-3 flex items-center gap-2">
-            <Skeleton className="h-6 w-6 rounded-pill" />
-            <Skeleton className="h-3 w-40" />
+        <div
+          key={i}
+          role="status"
+          aria-label="Loading projects"
+          className="rounded-panel border border-edge bg-surface"
+        >
+          <div className="flex items-center gap-2.5 p-3.5 pb-3">
+            <Skeleton className="h-7 w-7 rounded-pill" />
+            <div className="flex flex-1 flex-col gap-1.5">
+              <Skeleton className="h-3 w-32" />
+              <Skeleton className="h-2.5 w-44" />
+            </div>
           </div>
-          <div className="mt-3 flex gap-1.5">
-            <Skeleton className="h-5 w-24 rounded-pill" />
-            <Skeleton className="h-5 w-16 rounded-pill" />
-            <Skeleton className="h-5 w-20 rounded-pill" />
+          <div className="px-3.5">
+            <Skeleton className="aspect-video w-full rounded-card" />
+          </div>
+          <div className="flex flex-col gap-2 p-3.5">
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-2/3" />
+            <div className="mt-1 flex gap-1.5">
+              <Skeleton className="h-[22px] w-20 rounded-pill" />
+              <Skeleton className="h-[22px] w-16 rounded-pill" />
+              <Skeleton className="h-[22px] w-14 rounded-pill" />
+            </div>
+          </div>
+          <div className="flex gap-4 border-t border-edge px-3.5 py-2.5">
+            <Skeleton className="h-3 w-8" />
+            <Skeleton className="h-3 w-8" />
+            <Skeleton className="h-3 w-8" />
           </div>
         </div>
       ))}
-    </div>
+    </>
   );
 }
 

@@ -24,6 +24,23 @@
   --warn-tint: rgba(217, 160, 91, 0.12);
 
   /*
+   * Identity colours for the initials avatar, hashed per person.
+   *
+   * Not accent: in a two-column feed the avatar is the fastest way to see that
+   * two cards share an author, and one shared colour destroys that signal. All
+   * six clear 5.2:1 against --avatar-ink, which the 10px bold initials need —
+   * "it's only an avatar" is how a name becomes unreadable.
+   * The same six in both themes: a person's colour is theirs, not the page's.
+   */
+  --avatar-ink: #ffffff;
+  --avatar-1: #6b5cc4;
+  --avatar-2: #a8552c;
+  --avatar-3: #3f6b55;
+  --avatar-4: #3f6389;
+  --avatar-5: #8e4468;
+  --avatar-6: #6d5a33;
+
+  /*
    * Live Space HUD geometry. These are grid TRACK sizes, not offsets: the
    * sidebar is a column, so opening it moves the canvas, the dock and the
    * minimap rather than covering them. See docs/rooms-hud.md.
@@ -70,6 +87,13 @@
   --color-danger-tint: var(--danger-tint);
   --color-warn: var(--warn);
   --color-warn-tint: var(--warn-tint);
+  --color-avatar-ink: var(--avatar-ink);
+  --color-avatar-1: var(--avatar-1);
+  --color-avatar-2: var(--avatar-2);
+  --color-avatar-3: var(--avatar-3);
+  --color-avatar-4: var(--avatar-4);
+  --color-avatar-5: var(--avatar-5);
+  --color-avatar-6: var(--avatar-6);
 
   --shadow-lift: var(--lift);
 

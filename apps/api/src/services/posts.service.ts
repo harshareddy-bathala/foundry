@@ -137,8 +137,10 @@ export function createPostsService({ db }: PostsServiceDeps) {
       excerpt: excerptOf(row.description),
       coverImageUrl: row.coverImageUrl,
       demoUrl: row.demoUrl,
+      githubUrl: row.githubUrl,
       upvoteCount: row.upvoteCount,
       commentCount: row.commentCount,
+      forkCount: row.forkCount,
       publishedAt: row.publishedAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
     };
@@ -216,14 +218,12 @@ export function createPostsService({ db }: PostsServiceDeps) {
         accepted.map((t) => ({ userId: t.userId, name: t.name, avatarUrl: t.avatarUrl })),
       ),
       description: row.description,
-      githubUrl: row.githubUrl,
       demoVideoUrl: row.demoVideoUrl,
       // FR-POST-05: the frozen URL is an evidence trail for grading, not part of
       // the public record — the author and (in Phase 3) faculty see it.
       frozenDemoUrl: isAuthor ? row.frozenDemoUrl : null,
       parent,
       forkRationale: row.forkRationale,
-      forkCount: row.forkCount,
       updatedAt: row.updatedAt.toISOString(),
       readiness: isAuthor && row.status === 'draft' ? readinessOf(row, accepted.length) : null,
       canEdit: isAuthor && !LOCKED_STATUSES.includes(row.status),
@@ -673,12 +673,52 @@ export function createPostsService({ db }: PostsServiceDeps) {
 export type PostsService = ReturnType<typeof createPostsService>;
 
 /**
- * A card-sized snippet: collapse the newlines a Markdown body is full of, cut
- * at the last word boundary before the limit, and add an ellipsis only when
- * something was actually removed.
+ * Markdown, reduced to the prose inside it.
+ *
+ * The card shows a snippet of the description, and the description is Markdown
+ * (FR-POST-03). Slicing the raw source put `## Why this exists` and
+ * `**ten minutes**` straight onto the card — the syntax was louder than the
+ * sentence. This strips the markers and keeps the words.
+ *
+ * Deliberately not a Markdown parser. A card excerpt does not need an AST, and
+ * pulling a parser into the API to produce 180 characters of plain text would
+ * be the most expensive way to answer the cheapest question here.
+ */
+export function plainTextOf(markdown: string): string {
+  return (
+    markdown
+      // Fenced code first: everything inside it is source, not prose, and the
+      // rules below would otherwise mangle it into nonsense.
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/~~~[\s\S]*?~~~/g, ' ')
+      // Images before links: an image's alt text is not part of the sentence.
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      // Line-leading markers: heading hashes, quote carets, list bullets and
+      // numbers. Anchored per line so a hash mid-sentence survives.
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+      .replace(/^\s{0,3}>\s?/gm, '')
+      .replace(/^\s{0,3}[-*+]\s+/gm, '')
+      .replace(/^\s{0,3}\d+[.)]\s+/gm, '')
+      // A horizontal rule carries no words at all.
+      .replace(/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/gm, ' ')
+      // Emphasis, strikethrough and inline code keep their contents.
+      .replace(/(\*\*|__)(.*?)\1/g, '$2')
+      .replace(/(\*|_)(.*?)\1/g, '$2')
+      .replace(/~~(.*?)~~/g, '$1')
+      .replace(/`([^`]*)`/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+}
+
+/**
+ * A card-sized snippet: reduce the Markdown to prose, cut at the last word
+ * boundary before the limit, and add an ellipsis only when something was
+ * actually removed.
  */
 function excerptOf(description: string): string {
-  const flat = description.replace(/\s+/g, ' ').trim();
+  const flat = plainTextOf(description);
   if (flat.length <= EXCERPT_LENGTH) return flat;
   const cut = flat.slice(0, EXCERPT_LENGTH);
   const lastSpace = cut.lastIndexOf(' ');

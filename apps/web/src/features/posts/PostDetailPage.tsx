@@ -1,26 +1,48 @@
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Github, Pencil, Video } from 'lucide-react';
+import {
+  ArrowLeft,
+  ExternalLink,
+  GitFork,
+  Github,
+  Heart,
+  MessageSquare,
+  Pencil,
+  Video,
+} from 'lucide-react';
+import type { PostDetailDto } from '@retry/types';
 import { PROJECT_TYPE_LABELS } from '@retry/types';
 import { buttonClass } from '../../components/ui.js';
 import { Button } from '../../components/ui/button.js';
-import { ErrorState, RouteFallback } from '../../components/ui/states.js';
+import { Markdown } from '../../components/ui/markdown.js';
+import { EmptyState, ErrorState, RouteFallback } from '../../components/ui/states.js';
+import { Tabs, type TabItem } from '../../components/ui/tabs.js';
 import { ApiError } from '../../lib/api.js';
 import { formatWhen } from '../../lib/when.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { postsApi, postKeys, type PostAction } from './api.js';
 import { Avatar, StatusPill, Tag } from './PostCard.js';
 
-// FR-POST-10: full description, GitHub link, team section, and the "Part of
-// Lineage" block. Lineage renders only when there is a parent — never in Phase
-// 1, since forking arrives in Phase 2 — but it is written now so that phase
-// supplies data rather than layout.
+/**
+ * FR-POST-10, in the design's order: cover, title, author, tags, stats, body,
+ * lineage, then the discussion tabs.
+ *
+ * The lineage block and the Comments tab are written now and fed nothing —
+ * forking and comments are Phase 2. They are here rather than added later
+ * because a page that grows a whole new section after launch is a page readers
+ * have to re-learn, and because writing the empty state first is what stops the
+ * feature from arriving without one.
+ */
+
+type DetailTab = 'comments' | 'team';
 
 export default function PostDetailPage() {
   const { slug = '' } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [tab, setTab] = useState<DetailTab>('comments');
 
   const query = useQuery({
     queryKey: postKeys.detail(slug),
@@ -40,38 +62,50 @@ export default function PostDetailPage() {
   if (query.isError) {
     const notFound = query.error instanceof ApiError && query.error.status === 404;
     return (
-      <ErrorState
-        title={notFound ? 'That project is not here.' : "Couldn't load the project."}
-        detail={
-          notFound
-            ? 'It may have been deleted, or it is still a draft.'
-            : query.error instanceof ApiError
-              ? query.error.message
-              : 'The server did not answer.'
-        }
-        onRetry={notFound ? undefined : () => void query.refetch()}
-      />
+      <div className="flex flex-col gap-4">
+        <BackLink />
+        <ErrorState
+          title={notFound ? 'That project is not here.' : "Couldn't load the project."}
+          detail={
+            notFound
+              ? 'It may have been deleted, or it is still a draft.'
+              : query.error instanceof ApiError
+                ? query.error.message
+                : 'The server did not answer.'
+          }
+          onRetry={notFound ? undefined : () => void query.refetch()}
+        />
+      </div>
     );
   }
 
   const post = query.data.post;
   const isAuthor = user?.id === post.author.id;
 
+  const tabs: TabItem<DetailTab>[] = [
+    { value: 'comments', label: 'Comments', badge: post.commentCount },
+    { value: 'team', label: 'Team', badge: post.team.length },
+  ];
+
   return (
-    <article className="flex flex-col gap-6">
+    <article className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+      <BackLink />
+
       {post.coverImageUrl && (
         <img
           src={post.coverImageUrl}
-          alt=""
-          className="max-h-80 w-full rounded-panel border border-edge object-cover"
+          alt={`Cover image for ${post.title}`}
+          className="aspect-video w-full rounded-panel border border-edge bg-well object-cover"
         />
       )}
 
-      <header className="flex flex-col gap-3">
+      <header className="flex flex-col gap-3.5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="font-display text-xl font-bold text-ink sm:text-2xl">{post.title}</h1>
-          <div className="flex items-center gap-2">
-            <StatusPill status={post.status} />
+          <h1 className="font-display text-[26px] font-bold leading-tight tracking-tight text-ink sm:text-[30px]">
+            {post.title}
+          </h1>
+          <div className="flex shrink-0 items-center gap-2">
+            {post.status !== 'published' && <StatusPill status={post.status} />}
             {isAuthor && post.canEdit && (
               <Link to={`/posts/${post.id}/edit`} className={buttonClass('secondary', 'sm')}>
                 <Pencil size={14} aria-hidden /> Edit
@@ -80,106 +114,122 @@ export default function PostDetailPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-muted">
-          <Link to={`/u/${post.author.id}`} className="flex items-center gap-2 hover:text-ink">
-            <Avatar name={post.author.name} url={post.author.avatarUrl} size={28} />
-            <span className="text-ink">{post.author.name}</span>
+        <div className="flex items-center gap-2.5">
+          <Link to={`/u/${post.author.id}`} className="shrink-0">
+            <Avatar
+              name={post.author.name}
+              url={post.author.avatarUrl}
+              id={post.author.id}
+              size={38}
+            />
           </Link>
-          <span aria-hidden>·</span>
-          <span>{post.department}</span>
-          <span aria-hidden>·</span>
-          <span>Semester {post.semesterBuilt}</span>
-          {post.publishedAt && (
-            <>
-              <span aria-hidden>·</span>
-              <span>published {formatWhen(post.publishedAt)}</span>
-            </>
-          )}
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-baseline gap-x-1.5">
+              <Link
+                to={`/u/${post.author.id}`}
+                className="font-display text-[14.5px] font-semibold tracking-tight text-ink hover:text-accent"
+              >
+                {post.author.name}
+              </Link>
+              {post.publishedAt && (
+                <span className="font-mono text-[11px] text-ink-muted">
+                  · {formatWhen(post.publishedAt)}
+                </span>
+              )}
+            </p>
+            {/* The slug is in the meta line because it is the shareable
+                identity FR-POST-06 promises — a reader can see what the link
+                they are about to copy will say. */}
+            <p className="font-mono text-[11px] text-ink-muted">
+              {post.department} · S{post.semesterBuilt} · {PROJECT_TYPE_LABELS[post.projectType]} ·{' '}
+              <span className="text-ink-muted/70">{post.slug}</span>
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Tag tone="accent">{PROJECT_TYPE_LABELS[post.projectType]}</Tag>
-          {post.domain && <Tag>{post.domain}</Tag>}
-          {post.techStack.map((tech) => (
-            <Tag key={tech}>{tech}</Tag>
-          ))}
-        </div>
+        {(post.domain || post.techStack.length > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {post.domain && <Tag tone="accent">{post.domain}</Tag>}
+            {post.techStack.map((tech) => (
+              <Tag key={tech}>{tech}</Tag>
+            ))}
+          </div>
+        )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          {post.demoUrl && (
-            <a
-              href={post.demoUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className={buttonClass('primary', 'sm')}
-            >
-              <ExternalLink size={14} aria-hidden /> Live Demo
-            </a>
-          )}
-          {post.githubUrl && (
-            <a
-              href={post.githubUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className={buttonClass('secondary', 'sm')}
-            >
-              <Github size={14} aria-hidden /> Repository
-            </a>
-          )}
-          {post.demoVideoUrl && (
-            <a
-              href={post.demoVideoUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className={buttonClass('secondary', 'sm')}
-            >
-              <Video size={14} aria-hidden /> Demo video
-            </a>
-          )}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-edge py-2.5">
+          <Stat icon={<Heart size={15} aria-hidden />} value={post.upvoteCount} label="upvotes" />
+          <Stat
+            icon={<MessageSquare size={15} aria-hidden />}
+            value={post.commentCount}
+            label="comments"
+          />
+          <Stat icon={<GitFork size={15} aria-hidden />} value={post.forkCount} label="forks" />
+
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {post.demoUrl && (
+              <a
+                href={post.demoUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                className={buttonClass('primary', 'sm')}
+              >
+                <ExternalLink size={14} aria-hidden /> Live demo
+              </a>
+            )}
+            {post.githubUrl && (
+              <a
+                href={post.githubUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                className={buttonClass('secondary', 'sm')}
+              >
+                <Github size={14} aria-hidden /> Repository
+              </a>
+            )}
+            {post.demoVideoUrl && (
+              <a
+                href={post.demoVideoUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                className={buttonClass('secondary', 'sm')}
+              >
+                <Video size={14} aria-hidden /> Video
+              </a>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Rendered as pre-wrapped text, not Markdown: FR-POST-03 is P2 and a
-          renderer is a dependency this phase does not need. Whitespace is
-          preserved so paragraphs and lists a student typed still read right. */}
-      <section className="rounded-panel border border-edge bg-surface p-4 sm:p-5">
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{post.description}</p>
-      </section>
+      {/* FR-POST-03. The editor writes Markdown and previews it live, so the
+          published page has to render the same thing or the preview is a lie. */}
+      <Markdown className="text-[15px]">{post.description}</Markdown>
 
-      {post.team.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h2 className="font-mono text-[11px] uppercase text-ink-muted">Team</h2>
-          <div className="flex flex-wrap gap-2">
-            {post.team.map((member) => (
-              <Link
-                key={member.userId}
-                to={`/u/${member.userId}`}
-                className="flex items-center gap-2 rounded-pill border border-edge px-3 py-1.5 text-sm text-ink hover:border-accent/40"
-              >
-                <Avatar name={member.name} url={member.avatarUrl} />
-                {member.name}
-              </Link>
-            ))}
-          </div>
+      {post.parent && (
+        <section className="flex flex-wrap items-center gap-3 rounded-panel border border-edge bg-surface px-4 py-3">
+          <span className="font-mono text-[10.5px] uppercase tracking-wide text-ink-muted">
+            Part of a lineage
+          </span>
+          <Link
+            to={`/posts/${post.parent.slug}`}
+            className="min-w-0 flex-1 truncate font-display text-[13.5px] font-medium text-ink hover:text-accent"
+          >
+            {post.parent.title}
+            <span className="ml-1.5 font-mono text-[11px] text-ink-muted">
+              @{post.parent.authorName}
+            </span>
+          </Link>
+          {post.forkCount > 0 && (
+            <span className="rounded-pill bg-well px-2.5 py-1 font-mono text-[11px] text-ink-muted">
+              +{post.forkCount} forks
+            </span>
+          )}
         </section>
       )}
 
-      {post.parent && (
-        <section className="flex flex-col gap-2">
-          <h2 className="font-mono text-[11px] uppercase text-ink-muted">Part of a lineage</h2>
-          <div className="rounded-panel border border-edge bg-surface p-4">
-            <p className="text-sm text-ink-muted">
-              Forked from{' '}
-              <Link to={`/posts/${post.parent.slug}`} className="text-accent hover:underline">
-                {post.parent.title}
-              </Link>{' '}
-              by {post.parent.authorName}
-            </p>
-            {post.forkRationale && (
-              <p className="mt-2 whitespace-pre-wrap text-sm text-ink">{post.forkRationale}</p>
-            )}
-          </div>
-        </section>
+      {post.forkRationale && (
+        <blockquote className="border-l-2 border-accent/60 pl-4 text-[14px] italic text-ink-muted">
+          {post.forkRationale}
+        </blockquote>
       )}
 
       {isAuthor && (
@@ -191,19 +241,81 @@ export default function PostDetailPage() {
           onDeleted={() => navigate('/')}
         />
       )}
+
+      <div className="flex flex-col gap-4">
+        <Tabs items={tabs} value={tab} onChange={setTab} label="Project discussion" />
+        {tab === 'comments' ? (
+          <EmptyState
+            title="Comments arrive with Phase 2."
+            icon={<MessageSquare size={20} strokeWidth={1.25} aria-hidden />}
+          >
+            Discussion, upvotes and forking land together — a comment thread with no way to answer
+            it is worse than none.
+          </EmptyState>
+        ) : post.team.length === 0 && post.pendingTeam.length === 0 ? (
+          <EmptyState title="No teammates on this project." />
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {post.team.map((member) => (
+              <Link
+                key={member.userId}
+                to={`/u/${member.userId}`}
+                className="press flex items-center gap-2 rounded-pill border border-edge py-1.5 pl-1.5 pr-3.5 text-[13.5px] text-ink transition-colors hover:border-accent/40"
+              >
+                <Avatar name={member.name} url={member.avatarUrl} id={member.userId} size={24} />
+                {member.name}
+              </Link>
+            ))}
+            {/* Pending invitations are author-only (FR-TEAM-02); the server
+                sends an empty list to everyone else, so this cannot leak. */}
+            {post.pendingTeam.map((member) => (
+              <span
+                key={member.userId}
+                title="Invitation not yet answered"
+                className="flex items-center gap-2 rounded-pill border border-dashed border-edge py-1.5 pl-1.5 pr-3.5 text-[13.5px] text-ink-muted"
+              >
+                <Avatar name={member.name} url={member.avatarUrl} id={member.userId} size={24} />
+                {member.name}
+                <span className="font-mono text-[10.5px] uppercase">invited</span>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
     </article>
   );
 }
 
+function BackLink() {
+  return (
+    <Link
+      to="/"
+      className="press inline-flex w-fit items-center gap-1.5 font-display text-[13.5px] font-medium text-ink-muted transition-colors hover:text-ink"
+    >
+      <ArrowLeft size={15} aria-hidden /> Back
+    </Link>
+  );
+}
+
+function Stat({ icon, value, label }: { icon: React.ReactNode; value: number; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[13px] text-ink-muted">
+      {icon}
+      <span className="font-mono">{value}</span>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 type AuthorActionsProps = {
-  post: { id: string; status: string; frozenDemoUrl: string | null };
+  post: PostDetailDto;
   pending: boolean;
   error: string | null;
   onAct: (action: PostAction) => void;
   onDeleted: () => void;
 };
 
-/** The state machine, as the four buttons a student actually has (FR-POST-04). */
+/** The state machine, as the buttons a student actually has (FR-POST-04). */
 function AuthorActions({ post, pending, error, onAct, onDeleted }: AuthorActionsProps) {
   const queryClient = useQueryClient();
   const remove = useMutation({
@@ -216,8 +328,10 @@ function AuthorActions({ post, pending, error, onAct, onDeleted }: AuthorActions
 
   return (
     <section className="flex flex-col gap-3 rounded-panel border border-edge bg-well p-4">
-      <h2 className="font-mono text-[11px] uppercase text-ink-muted">Your project</h2>
-      {error && <p className="text-sm text-danger">{error}</p>}
+      <h2 className="font-mono text-[10.5px] uppercase tracking-wide text-ink-muted">
+        Your project
+      </h2>
+      {error && <p className="text-[13px] text-danger">{error}</p>}
 
       <div className="flex flex-wrap gap-2">
         {post.status === 'draft' && (
@@ -230,13 +344,23 @@ function AuthorActions({ post, pending, error, onAct, onDeleted }: AuthorActions
             <Button size="sm" disabled={pending} onClick={() => onAct('submit')}>
               Submit for grading
             </Button>
-            <Button variant="secondary" size="sm" disabled={pending} onClick={() => onAct('unpublish')}>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={pending}
+              onClick={() => onAct('unpublish')}
+            >
               Unpublish
             </Button>
           </>
         )}
         {post.status === 'submitted' && (
-          <Button variant="secondary" size="sm" disabled={pending} onClick={() => onAct('withdraw')}>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={pending}
+            onClick={() => onAct('withdraw')}
+          >
             Withdraw submission
           </Button>
         )}
@@ -259,7 +383,7 @@ function AuthorActions({ post, pending, error, onAct, onDeleted }: AuthorActions
       </div>
 
       {post.status === 'submitted' && (
-        <p className="text-xs text-ink-muted">
+        <p className="text-[12.5px] text-ink-muted">
           Submitted projects are locked for editing. Withdraw to make changes — your submitted demo
           link is kept either way.
         </p>

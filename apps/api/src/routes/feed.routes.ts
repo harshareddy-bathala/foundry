@@ -9,7 +9,15 @@ export function feedRoutes(
   app: FastifyInstance,
   deps: { service: FeedService; guards: AuthGuards },
 ): void {
-  app.get('/feed', { preHandler: [deps.guards.requireAuth] }, async (request, reply) => {
+  const anyUser = { preHandler: [deps.guards.requireAuth] };
+
+  // Registered before /feed so the literal path is not swallowed — Fastify's
+  // router would not confuse them, but the ordering keeps the two together.
+  app.get('/feed/facets', anyUser, async (_request, reply) => {
+    return reply.send({ facets: await deps.service.getFacets() });
+  });
+
+  app.get('/feed', anyUser, async (request, reply) => {
     return reply.send(await deps.service.getFeed(feedQuerySchema.parse(request.query)));
   });
 }

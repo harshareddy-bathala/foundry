@@ -30,7 +30,9 @@ export function ReadinessChecklist({ readiness }: { readiness: ReadinessDto }) {
               ) : (
                 <Circle size={15} aria-hidden className="mt-0.5 shrink-0 text-ink-muted" />
               )}
-              <span className={ok ? 'text-ink-muted line-through' : 'text-ink'}>
+              {/* Checked items are muted, not struck through: a line through
+                  "Title set" reads as cancelled rather than done. */}
+              <span className={ok ? 'text-ink-muted' : 'text-ink'}>
                 {item.label}
                 {!ok && <span className="block text-xs text-ink-muted">{item.hint}</span>}
               </span>

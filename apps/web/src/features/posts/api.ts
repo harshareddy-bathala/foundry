@@ -1,5 +1,8 @@
 import type {
   CreatePostInput,
+  FeedFacetsDto,
+  FeedFilters,
+  FeedMode,
   FeedResponse,
   PostDetailDto,
   ProfileResponse,
@@ -28,9 +31,29 @@ export const postsApi = {
   searchUsers: (q: string) => api.get<UserSearchResponse>(`/users/search?q=${encodeURIComponent(q)}`),
 };
 
+/**
+ * Filters go on the wire as a query string, and an unset filter is *absent*
+ * rather than empty: `?department=` is a request for posts whose department is
+ * the empty string, which is a different question and one with no answer.
+ */
+export function feedQueryString(mode: FeedMode, filters: FeedFilters, cursor?: string | null): string {
+  const params = new URLSearchParams({ mode });
+  if (filters.department) params.set('department', filters.department);
+  if (filters.projectType) params.set('projectType', filters.projectType);
+  if (filters.domain) params.set('domain', filters.domain);
+  if (filters.semester !== undefined) params.set('semester', String(filters.semester));
+  if (filters.q) params.set('q', filters.q);
+  // Repeated rather than comma-joined: a tech tag may legitimately contain a
+  // comma, and ?tech=A&tech=B is what the schema accepts.
+  for (const tech of filters.tech ?? []) params.append('tech', tech);
+  if (cursor) params.set('cursor', cursor);
+  return params.toString();
+}
+
 export const feedApi = {
-  latest: (cursor: string | null) =>
-    api.get<FeedResponse>(`/feed?mode=latest${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
+  page: (mode: FeedMode, filters: FeedFilters, cursor: string | null) =>
+    api.get<FeedResponse>(`/feed?${feedQueryString(mode, filters, cursor)}`),
+  facets: () => api.get<{ facets: FeedFacetsDto }>('/feed/facets'),
 };
 
 export const profileApi = {
@@ -48,7 +71,10 @@ export const teamInvitesApi = {
 /** Query keys, namespaced by domain and shared so invalidation cannot miss. */
 export const postKeys = {
   detail: (slugOrId: string) => ['posts', slugOrId] as const,
-  feed: () => ['feed', 'latest'] as const,
+  // Filters are part of the key: two different filter sets are two different
+  // lists, and sharing a cache entry between them shows the wrong one first.
+  feed: (mode: FeedMode, filters: FeedFilters) => ['feed', mode, filters] as const,
+  facets: () => ['feed', 'facets'] as const,
   profile: (userId: string) => ['profile', userId] as const,
   teamInvites: () => ['team-invites'] as const,
 };

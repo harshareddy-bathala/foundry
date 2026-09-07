@@ -152,8 +152,12 @@ export type PostCardDto = {
   coverImageUrl: string | null;
   /** FR-POST-09's "Live Demo" button; null hides it. */
   demoUrl: string | null;
+  /** The card's other outbound link. Reading the source is the point of an archive. */
+  githubUrl: string | null;
   upvoteCount: number;
   commentCount: number;
+  /** Phase 2 maintains this; the card draws it now so its shape does not change later. */
+  forkCount: number;
   /** ISO, null while the post has never been published. */
   publishedAt: string | null;
   createdAt: string;
@@ -181,13 +185,11 @@ export type PostParentDto = {
 
 export type PostDetailDto = PostCardDto & {
   description: string;
-  githubUrl: string | null;
   demoVideoUrl: string | null;
   /** FR-POST-05: the demo URL as it stood at first submit. Author + faculty only. */
   frozenDemoUrl: string | null;
   parent: PostParentDto | null;
   forkRationale: string | null;
-  forkCount: number;
   updatedAt: string;
   /** Author-only, draft-only (FR-POST-08); null for everyone else. */
   readiness: ReadinessDto | null;
