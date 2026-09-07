@@ -812,6 +812,8 @@ function toNotificationDto(row: {
       : {};
   const str = (key: string): string | undefined =>
     typeof raw[key] === 'string' ? raw[key] : undefined;
+  const num = (key: string): number | undefined =>
+    typeof raw[key] === 'number' ? raw[key] : undefined;
   return {
     id: row.id,
     kind: row.kind,
@@ -823,6 +825,9 @@ function toNotificationDto(row: {
       ...(str('postId') !== undefined ? { postId: str('postId') } : {}),
       ...(str('postSlug') !== undefined ? { postSlug: str('postSlug') } : {}),
       ...(str('postTitle') !== undefined ? { postTitle: str('postTitle') } : {}),
+      ...(str('forkId') !== undefined ? { forkId: str('forkId') } : {}),
+      ...(str('commentId') !== undefined ? { commentId: str('commentId') } : {}),
+      ...(num('milestone') !== undefined ? { milestone: num('milestone') } : {}),
     },
     readAt: row.readAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),

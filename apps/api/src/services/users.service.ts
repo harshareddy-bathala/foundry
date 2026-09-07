@@ -41,9 +41,9 @@ export function createUsersService({ db, postsService }: UsersServiceDeps) {
 
     const isSelf = viewerId === userId;
     const [posts, teamProjects, drafts] = await Promise.all([
-      postsService.listByAuthor(userId, false),
-      postsService.listTeamProjects(userId),
-      isSelf ? postsService.listByAuthor(userId, true) : Promise.resolve([]),
+      postsService.listByAuthor(userId, false, viewerId),
+      postsService.listTeamProjects(userId, viewerId),
+      isSelf ? postsService.listByAuthor(userId, true, viewerId) : Promise.resolve([]),
     ]);
 
     return {

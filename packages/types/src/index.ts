@@ -7,4 +7,6 @@ export * from './posts.js';
 export * from './teams.js';
 export * from './users.js';
 export * from './feed.js';
+export * from './lineage.js';
+export * from './social.js';
 

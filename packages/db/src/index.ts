@@ -13,5 +13,7 @@ export function createDb(options: { connectionString: string; poolMax?: number }
   return { db, pool };
 }
 
+export * from './queries/lineage.js';
+
 export * as schema from './schema.js';
 export * from './schema.js';

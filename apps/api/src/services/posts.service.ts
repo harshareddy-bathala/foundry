@@ -2,14 +2,22 @@ import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
   notifications,
   posts,
+  saves,
   teamMembers,
+  upvotes,
   users,
+  selectAncestors,
+  selectDescendants,
   type Db,
+  type LineageRow,
   type PostRow,
   type NotificationKind,
 } from '@retry/db';
 import type {
   CreatePostInput,
+  ForkPostInput,
+  LineageDto,
+  LineageNodeDto,
   PostCardDto,
   PostDetailDto,
   PostStatus,
@@ -19,7 +27,7 @@ import type {
   TeamInvitesResponse,
   UpdatePostInput,
 } from '@retry/types';
-import { EXCERPT_LENGTH, MIN_DESCRIPTION_LENGTH } from '@retry/types';
+import { EXCERPT_LENGTH, FORK_TITLE_SUFFIX, MAX_TITLE_LENGTH, MIN_DESCRIPTION_LENGTH } from '@retry/types';
 import { AppError } from '../lib/errors.js';
 import { buildPostSlug, slugCandidate } from '../lib/slug.js';
 
@@ -67,17 +75,39 @@ export function createPostsService({ db }: PostsServiceDeps) {
 
   type AuthorRow = { id: string; name: string; avatarUrl: string | null; department: string | null };
 
+  /** Which of these posts the viewer has upvoted and saved — two queries per page, not per card. */
+  type ViewerState = { upvoted: ReadonlySet<string>; saved: ReadonlySet<string> };
+  const NO_VIEWER_STATE: ViewerState = { upvoted: new Set(), saved: new Set() };
+
+  async function viewerStateOf(postIds: string[], viewerId: string): Promise<ViewerState> {
+    if (postIds.length === 0) return NO_VIEWER_STATE;
+    const [upvoted, saved] = await Promise.all([
+      db
+        .select({ postId: upvotes.postId })
+        .from(upvotes)
+        .where(and(eq(upvotes.userId, viewerId), inArray(upvotes.postId, postIds))),
+      db
+        .select({ postId: saves.postId })
+        .from(saves)
+        .where(and(eq(saves.userId, viewerId), inArray(saves.postId, postIds))),
+    ]);
+    return {
+      upvoted: new Set(upvoted.map((r) => r.postId)),
+      saved: new Set(saved.map((r) => r.postId)),
+    };
+  }
+
   /**
-   * Rows → card DTOs, with authors and accepted team members fetched in two
-   * queries for the whole page rather than two per post. The feed renders 20
-   * cards; the N+1 version is 41 round trips.
+   * Rows → card DTOs, with authors, accepted team members and the viewer's own
+   * upvote/save state fetched once for the whole page rather than once per
+   * post. The feed renders 20 cards; the N+1 version is 81 round trips.
    */
-  async function toCards(rows: PostRow[]): Promise<PostCardDto[]> {
+  async function toCards(rows: PostRow[], viewerId: string): Promise<PostCardDto[]> {
     if (rows.length === 0) return [];
     const authorIds = [...new Set(rows.map((r) => r.authorId))];
     const postIds = rows.map((r) => r.id);
 
-    const [authorRows, teamRows] = await Promise.all([
+    const [authorRows, teamRows, viewer] = await Promise.all([
       db
         .select({
           id: users.id,
@@ -97,6 +127,7 @@ export function createPostsService({ db }: PostsServiceDeps) {
         .from(teamMembers)
         .innerJoin(users, eq(users.id, teamMembers.userId))
         .where(and(inArray(teamMembers.postId, postIds), eq(teamMembers.status, 'accepted'))),
+      viewerStateOf(postIds, viewerId),
     ]);
 
     const authorsById = new Map<string, AuthorRow>(authorRows.map((a) => [a.id, a]));
@@ -107,13 +138,16 @@ export function createPostsService({ db }: PostsServiceDeps) {
       teamByPost.set(row.postId, list);
     }
 
-    return rows.map((row) => toCard(row, authorsById.get(row.authorId), teamByPost.get(row.id)));
+    return rows.map((row) =>
+      toCard(row, authorsById.get(row.authorId), teamByPost.get(row.id), viewer),
+    );
   }
 
   function toCard(
     row: PostRow,
     author: AuthorRow | undefined,
     team: PostTeamMemberDto[] | undefined,
+    viewer: ViewerState,
   ): PostCardDto {
     return {
       id: row.id,
@@ -141,6 +175,8 @@ export function createPostsService({ db }: PostsServiceDeps) {
       upvoteCount: row.upvoteCount,
       commentCount: row.commentCount,
       forkCount: row.forkCount,
+      viewerHasUpvoted: viewer.upvoted.has(row.id),
+      viewerHasSaved: viewer.saved.has(row.id),
       publishedAt: row.publishedAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
     };
@@ -170,12 +206,39 @@ export function createPostsService({ db }: PostsServiceDeps) {
   }
 
   /**
+   * The one visibility rule, in one place: a post that has never been published
+   * belongs to its author and its accepted team. **404, not 403** — a stranger
+   * should not learn that the slug exists.
+   *
+   * Everything that reads a post through another door (comments, upvotes,
+   * saves, lineage) calls this rather than restating the rule, because a second
+   * copy of "who may see this" is a second copy that can drift.
+   */
+  async function loadVisiblePost(slugOrId: string, viewerId: string): Promise<PostRow> {
+    const row = await loadBySlugOrId(slugOrId);
+    if (PUBLIC_STATUSES.includes(row.status) || row.authorId === viewerId) return row;
+    const [member] = await db
+      .select({ id: teamMembers.id })
+      .from(teamMembers)
+      .where(
+        and(
+          eq(teamMembers.postId, row.id),
+          eq(teamMembers.userId, viewerId),
+          eq(teamMembers.status, 'accepted'),
+        ),
+      )
+      .limit(1);
+    if (!member) throw new AppError('NOT_FOUND', 404, 'That project does not exist.');
+    return row;
+  }
+
+  /**
    * Detail view (FR-POST-10). `viewerId` decides three things: whether a draft
    * is visible at all, whether the readiness checklist is attached, and whether
    * pending invitations are listed (FR-TEAM-02 keeps those private).
    */
   async function getPost(slugOrId: string, viewerId: string): Promise<PostDetailDto> {
-    const row = await loadBySlugOrId(slugOrId);
+    const row = await loadVisiblePost(slugOrId, viewerId);
 
     const teamRows = await db
       .select({
@@ -190,13 +253,6 @@ export function createPostsService({ db }: PostsServiceDeps) {
 
     const accepted = teamRows.filter((t) => t.status === 'accepted');
     const isAuthor = row.authorId === viewerId;
-    const isTeam = accepted.some((t) => t.userId === viewerId);
-
-    // An unpublished post is visible to its author and accepted team only. 404
-    // rather than 403: a stranger should not learn that the slug exists.
-    if (!PUBLIC_STATUSES.includes(row.status) && !isAuthor && !isTeam) {
-      throw new AppError('NOT_FOUND', 404, 'That project does not exist.');
-    }
 
     const [author] = await db
       .select({
@@ -209,13 +265,17 @@ export function createPostsService({ db }: PostsServiceDeps) {
       .where(eq(users.id, row.authorId))
       .limit(1);
 
-    const parent = await loadParent(row.parentPostId);
+    const [parent, viewer] = await Promise.all([
+      loadParent(row.parentPostId),
+      viewerStateOf([row.id], viewerId),
+    ]);
 
     return {
       ...toCard(
         row,
         author,
         accepted.map((t) => ({ userId: t.userId, name: t.name, avatarUrl: t.avatarUrl })),
+        viewer,
       ),
       description: row.description,
       demoVideoUrl: row.demoVideoUrl,
@@ -235,7 +295,7 @@ export function createPostsService({ db }: PostsServiceDeps) {
     };
   }
 
-  /** FR-POST-10's "Part of Lineage" block. Always null until forking lands (Phase 2). */
+  /** FR-POST-10's "Part of Lineage" block, and FR-LINEAGE-07's attribution link. */
   async function loadParent(parentPostId: string | null): Promise<PostDetailDto['parent']> {
     if (!parentPostId) return null;
     const [row] = await db
@@ -244,6 +304,7 @@ export function createPostsService({ db }: PostsServiceDeps) {
         slug: posts.slug,
         title: posts.title,
         authorName: users.name,
+        department: posts.department,
       })
       .from(posts)
       .innerJoin(users, eq(users.id, posts.authorId))
@@ -369,7 +430,14 @@ export function createPostsService({ db }: PostsServiceDeps) {
         'Submitted and graded projects cannot be deleted. Ask an admin.',
       );
     }
-    await db.delete(posts).where(eq(posts.id, row.id));
+    // A deleted fork stops counting. Same transaction, because a counter that
+    // survives the row it counted is a number nobody can explain later.
+    await db.transaction(async (tx) => {
+      await tx.delete(posts).where(eq(posts.id, row.id));
+      if (row.parentPostId && PUBLIC_STATUSES.includes(row.status)) {
+        await adjustForkCount(tx, row.parentPostId, -1);
+      }
+    });
   }
 
   /**
@@ -408,7 +476,19 @@ export function createPostsService({ db }: PostsServiceDeps) {
     // demo URL must still be allowed (the field is optional).
     if (action === 'submit' && row.frozenDemoUrl === null) patch.frozenDemoUrl = row.demoUrl ?? null;
 
-    await db.update(posts).set(patch).where(eq(posts.id, row.id));
+    // FR-LINEAGE-07's counter counts *visible* forks. A fork nobody can open
+    // yet is not a fork of record, so the count follows the post in and out of
+    // the public statuses rather than being stamped once at creation — publish
+    // adds, unpublish and withdraw remove, submit changes nothing.
+    const wasVisible = PUBLIC_STATUSES.includes(row.status);
+    const isVisible = PUBLIC_STATUSES.includes(edge.to);
+
+    await db.transaction(async (tx) => {
+      await tx.update(posts).set(patch).where(eq(posts.id, row.id));
+      if (row.parentPostId && wasVisible !== isVisible) {
+        await adjustForkCount(tx, row.parentPostId, isVisible ? 1 : -1);
+      }
+    });
 
     // TODO(harsha): enqueue the BullMQ grading job here when the worker exists
     // (Phase 3, FR-GRADE-05). Submitting today parks the post in the faculty
@@ -418,6 +498,184 @@ export function createPostsService({ db }: PostsServiceDeps) {
     return getPost(row.id, actorId);
   }
 
+
+  /**
+   * The parent's visible-fork counter, moved inside whatever transaction the
+   * caller is already in. Written as an expression rather than read-then-write:
+   * two students forking the same project at the same moment both count.
+   */
+  type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+  async function adjustForkCount(tx: Tx, parentPostId: string, delta: number): Promise<void> {
+    await tx
+      .update(posts)
+      .set({ forkCount: sql`greatest(${posts.forkCount} + ${delta}, 0)` })
+      .where(eq(posts.id, parentPostId));
+  }
+
+  // -------------------------------------------------------------------------
+  // Lineage (FR-LINEAGE-01…07)
+  // -------------------------------------------------------------------------
+
+  /**
+   * FR-LINEAGE-01/02. A fork is a new draft with a parent, a rationale, and
+   * nothing borrowed that would be a lie in someone else's name.
+   *
+   * Inherited: title (suffixed), project type, tech stack, domain — the things
+   * FR-LINEAGE-02 lists as "so they do not retype it", all still editable.
+   *
+   * NOT inherited: the GitHub and demo links, which point at the parent's work,
+   * and the cover image, which is the parent's picture. A new post carrying
+   * someone else's repository link is a mis-attribution the student never made.
+   *
+   * NOT inherited either: the department, which FR-LINEAGE-02 does name.
+   * Prefilling the parent's department would make a Mechanical student's fork
+   * appear in the Computer Science filter, and would make FR-LINEAGE-06 —
+   * cross-department forks, surfaced in interdepartmental discovery —
+   * unreachable, because no fork would ever cross a department. The forker's
+   * own department is the default, and the field stays editable.
+   */
+  async function forkPost(
+    parentSlugOrId: string,
+    actorId: string,
+    input: ForkPostInput,
+  ): Promise<PostDetailDto> {
+    // Visibility first, then forkability. The other order tells a stranger
+    // that an unpublished post exists by answering 409 instead of 404.
+    const parent = await loadVisiblePost(parentSlugOrId, actorId);
+
+    // "Any published project post" (FR-LINEAGE-01). Having passed the check
+    // above, this only ever fires for someone who can already see the draft —
+    // its author or its team — who is told why rather than shown a 404.
+    if (!PUBLIC_STATUSES.includes(parent.status)) {
+      throw new AppError(
+        'POST_NOT_FORKABLE',
+        409,
+        'Only a published project can be forked.',
+      );
+    }
+
+    const [forker] = await db
+      .select({ name: users.name, department: users.department, semester: users.semester })
+      .from(users)
+      .where(eq(users.id, actorId))
+      .limit(1);
+    if (!forker) throw new AppError('NOT_FOUND', 404, 'Your account no longer exists.');
+
+    const [parentAuthor] = await db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, parent.authorId))
+      .limit(1);
+
+    const title = forkTitle(parent.title);
+    const base = buildPostSlug(title, forker.name, new Date());
+    const description = forkDescription(
+      parent.title,
+      parentAuthor?.name ?? 'another student',
+      input.rationale,
+    );
+
+    for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
+      try {
+        const created = await db.transaction(async (tx) => {
+          const [row] = await tx
+            .insert(posts)
+            .values({
+              authorId: actorId,
+              title,
+              slug: slugCandidate(base, attempt),
+              description,
+              projectType: parent.projectType,
+              // The forker's own, falling back to the parent's only when the
+              // account never finished onboarding.
+              department: forker.department ?? parent.department,
+              semesterBuilt: forker.semester ?? parent.semesterBuilt,
+              domain: parent.domain,
+              techStack: parent.techStack,
+              parentPostId: parent.id,
+              forkRationale: input.rationale,
+            })
+            .returning();
+          if (!row) throw new Error('insert returned no post row');
+
+          // The parent's author hears about it now, not when the fork is
+          // published: the interesting news is that someone picked the work up
+          // (FR-NOTIF-01). Same transaction — a fork nobody was told about is
+          // the thing this notification exists to prevent.
+          if (parent.authorId !== actorId) {
+            await tx.insert(notifications).values({
+              userId: parent.authorId,
+              kind: 'post_forked' satisfies NotificationKind,
+              payload: {
+                postId: parent.id,
+                postSlug: parent.slug,
+                postTitle: parent.title,
+                actorName: forker.name,
+                forkId: row.id,
+              },
+            });
+          }
+          return row;
+        });
+        return await getPost(created.id, actorId);
+      } catch (err) {
+        if (!isUniqueViolation(err, 'posts_slug_unique')) throw err;
+      }
+    }
+    throw new AppError('INTERNAL_ERROR', 500, 'Could not allocate a unique link for this fork.');
+  }
+
+  /**
+   * FR-LINEAGE-04. Ancestors up, descendants down, both with depth.
+   *
+   * Unpublished relatives are dropped unless the viewer wrote them: an
+   * abandoned draft fork of your project is not part of the public record, and
+   * its title alone can say more than its author meant to publish. A gap in the
+   * depth numbers is the honest way to show that something is there.
+   */
+  async function getLineage(slugOrId: string, viewerId: string): Promise<LineageDto> {
+    const row = await loadVisiblePost(slugOrId, viewerId);
+
+    const [ancestors, descendants] = await Promise.all([
+      selectAncestors(db, row.id),
+      selectDescendants(db, row.id),
+    ]);
+
+    const visible = (node: LineageRow): boolean =>
+      PUBLIC_STATUSES.includes(node.status) || node.author_id === viewerId;
+
+    const [self] = await db
+      .select({
+        id: posts.id,
+        slug: posts.slug,
+        title: posts.title,
+        authorId: posts.authorId,
+        authorName: users.name,
+        department: posts.department,
+        projectType: posts.projectType,
+        status: posts.status,
+        parentPostId: posts.parentPostId,
+        forkCount: posts.forkCount,
+        upvoteCount: posts.upvoteCount,
+        publishedAt: posts.publishedAt,
+      })
+      .from(posts)
+      .innerJoin(users, eq(users.id, posts.authorId))
+      .where(eq(posts.id, row.id))
+      .limit(1);
+    if (!self) throw new AppError('NOT_FOUND', 404, 'That project does not exist.');
+
+    const visibleAncestors = ancestors.filter(visible).map(toLineageNode);
+    const visibleDescendants = descendants.filter(visible).map(toLineageNode);
+
+    return {
+      self: { ...self, depth: 0, publishedAt: self.publishedAt?.toISOString() ?? null },
+      ancestors: visibleAncestors,
+      descendants: visibleDescendants,
+      relativeCount: visibleAncestors.length + visibleDescendants.length,
+    };
+  }
 
   async function notifyTeamOfPublish(row: PostRow, actorId: string): Promise<void> {
     const members = await db
@@ -620,7 +878,11 @@ export function createPostsService({ db }: PostsServiceDeps) {
   // -------------------------------------------------------------------------
 
   /** Public posts authored by someone. `includeDrafts` only ever for themselves. */
-  async function listByAuthor(authorId: string, includeDrafts: boolean): Promise<PostCardDto[]> {
+  async function listByAuthor(
+    authorId: string,
+    includeDrafts: boolean,
+    viewerId: string,
+  ): Promise<PostCardDto[]> {
     const rows = await db
       .select()
       .from(posts)
@@ -630,11 +892,11 @@ export function createPostsService({ db }: PostsServiceDeps) {
           : and(eq(posts.authorId, authorId), inArray(posts.status, [...PUBLIC_STATUSES])),
       )
       .orderBy(desc(sql`coalesce(${posts.publishedAt}, ${posts.createdAt})`));
-    return toCards(rows);
+    return toCards(rows, viewerId);
   }
 
   /** FR-TEAM-03: posts they are an accepted member of but did not author. */
-  async function listTeamProjects(userId: string): Promise<PostCardDto[]> {
+  async function listTeamProjects(userId: string, viewerId: string): Promise<PostCardDto[]> {
     const rows = await db
       .select({ post: posts })
       .from(teamMembers)
@@ -648,7 +910,7 @@ export function createPostsService({ db }: PostsServiceDeps) {
         ),
       )
       .orderBy(desc(posts.publishedAt));
-    return toCards(rows.map((r) => r.post));
+    return toCards(rows.map((r) => r.post), viewerId);
   }
 
   return {
@@ -658,19 +920,80 @@ export function createPostsService({ db }: PostsServiceDeps) {
     updatePost,
     deletePost,
     transition,
+    forkPost,
+    getLineage,
     inviteTeammate,
     listTeamInvites,
     respondToTeamInvite,
     removeTeamMember,
     listByAuthor,
     listTeamProjects,
-    // Exposed for the feed service, which shares the card projection.
+    // Exposed for the feed and social services, which share the card
+    // projection and the visibility rule rather than copying either.
     toCards,
+    loadVisiblePost,
     PUBLIC_STATUSES,
   };
 }
 
 export type PostsService = ReturnType<typeof createPostsService>;
+
+/**
+ * FR-LINEAGE-02's " — fork" suffix, kept inside the 80-character title limit
+ * the editor enforces. A title that arrives one character over its own maximum
+ * greets the student with a validation error on a form they have not touched.
+ */
+function forkTitle(parentTitle: string): string {
+  const suffixed = `${parentTitle}${FORK_TITLE_SUFFIX}`;
+  if (suffixed.length <= MAX_TITLE_LENGTH) return suffixed;
+  const room = MAX_TITLE_LENGTH - FORK_TITLE_SUFFIX.length;
+  return `${parentTitle.slice(0, room).trimEnd()}${FORK_TITLE_SUFFIX}`;
+}
+
+/**
+ * The starting description of a fork.
+ *
+ * Not the parent's description. Copying someone else's writeup into a new post
+ * under a new name is the exact thing an archive with lineage exists to stop —
+ * and a student who never edits it has published a plagiarised page by
+ * accident. What goes in instead is the student's own stated intent (already
+ * at least fifty characters, FR-LINEAGE-01) plus an attribution line, which
+ * clears the 100-character floor honestly and leaves the page half-written on
+ * purpose.
+ */
+function forkDescription(parentTitle: string, parentAuthor: string, rationale: string): string {
+  return [
+    `> Forked from **${parentTitle}** by ${parentAuthor}.`,
+    '',
+    '## Why I forked it',
+    '',
+    rationale,
+    '',
+    '## What I changed',
+    '',
+    '_Write this as you go._',
+    '',
+  ].join('\n');
+}
+
+/** A raw lineage row (snake_case, straight from the CTE) as the wire DTO. */
+function toLineageNode(row: LineageRow): LineageNodeDto {
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    authorId: row.author_id,
+    authorName: row.author_name,
+    department: row.department,
+    projectType: row.project_type,
+    status: row.status,
+    parentPostId: row.parent_post_id,
+    depth: Number(row.depth),
+    forkCount: Number(row.fork_count),
+    upvoteCount: Number(row.upvote_count),
+    publishedAt: row.published_at ? new Date(row.published_at).toISOString() : null,
+  };
+}
 
 /**
  * Markdown, reduced to the prose inside it.

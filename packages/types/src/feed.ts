@@ -7,14 +7,47 @@ import {
   type ProjectType,
 } from './posts.js';
 
-// FR-FEED-02 names five modes. Only `latest` is served today (Phase 1); the
-// ranked modes need the Redis recompute job that lands in Phase 2. The enum
-// lists all five now so that phase widens an accepted VALUE rather than
-// changing the shape of every client call.
+// FR-FEED-02's five modes. All five are served (Phase 2); `IMPLEMENTED_FEED_MODES`
+// stays because it is what turns "not built yet" into an honest 409 rather than
+// a silently-wrong list, and the Idea Hub will want the same trick.
 export const FEED_MODES = ['latest', 'for-you', 'department', 'discover', 'trending'] as const;
 export type FeedMode = (typeof FEED_MODES)[number];
 
-export const IMPLEMENTED_FEED_MODES = ['latest'] as const satisfies readonly FeedMode[];
+export const IMPLEMENTED_FEED_MODES = [
+  'latest',
+  'for-you',
+  'department',
+  'discover',
+  'trending',
+] as const satisfies readonly FeedMode[];
+
+/** Tab labels and the one-line explanation each mode owes the reader. */
+export const FEED_MODE_LABELS: Record<FeedMode, string> = {
+  'for-you': 'For You',
+  latest: 'Latest',
+  department: 'Department',
+  discover: 'Discover',
+  trending: 'Trending',
+};
+
+export const FEED_MODE_DESCRIPTIONS: Record<FeedMode, string> = {
+  'for-you': 'Ranked for you: your department, your semester, and what is moving right now.',
+  latest: 'Everything, newest first.',
+  department: 'Only projects from your own department.',
+  discover: 'Other departments, ordered by how fast they are being upvoted.',
+  trending: 'Most upvoted in the last seven days.',
+};
+
+/**
+ * The three modes that read the viewer's own profile. An account that never
+ * finished onboarding has no department, which `department` cannot work around
+ * at all and the other two can only partly.
+ */
+export const PERSONALISED_FEED_MODES = [
+  'for-you',
+  'department',
+  'discover',
+] as const satisfies readonly FeedMode[];
 
 /** FR-FEED-04: at least 20 per page. */
 export const FEED_PAGE_SIZE = 20;
@@ -61,6 +94,14 @@ export type FeedResponse = {
   items: PostCardDto[];
   /** Pass back as ?cursor= for the next page; null when the feed is exhausted. */
   nextCursor: string | null;
+  /**
+   * Set when the mode wanted something the viewer's profile does not have.
+   * `department` returns nothing at all without one — an empty list because the
+   * question could not be asked, which is not the same as "no projects" — while
+   * For You and Discover degrade to a global ranking. Either way the UI can say
+   * "finish your profile" instead of guessing why the page looks like that.
+   */
+  needsProfile?: 'department';
 };
 
 /**

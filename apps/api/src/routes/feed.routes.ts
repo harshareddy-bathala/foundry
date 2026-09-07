@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { feedQuerySchema } from '@retry/types';
+import { AppError } from '../lib/errors.js';
 import type { AuthGuards } from '../plugins/auth.js';
 import type { FeedService } from '../services/feed.service.js';
 
@@ -18,6 +19,10 @@ export function feedRoutes(
   });
 
   app.get('/feed', anyUser, async (request, reply) => {
-    return reply.send(await deps.service.getFeed(feedQuerySchema.parse(request.query)));
+    // Three of the five modes rank against the caller's own department and
+    // semester, so the feed is per-viewer even when the filters are not.
+    if (!request.auth) throw new AppError('UNAUTHENTICATED', 401, 'Missing access token.');
+    const query = feedQuerySchema.parse(request.query);
+    return reply.send(await deps.service.getFeed(query, request.auth.sub));
   });
 }

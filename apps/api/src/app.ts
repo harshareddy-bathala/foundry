@@ -16,11 +16,13 @@ import { feedRoutes } from './routes/feed.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
 import { postsRoutes } from './routes/posts.routes.js';
 import { roomsRoutes } from './routes/rooms.routes.js';
+import { socialRoutes } from './routes/social.routes.js';
 import { usersRoutes } from './routes/users.routes.js';
 import { createAuthService } from './services/auth.service.js';
 import { createFeedService } from './services/feed.service.js';
 import { createPostsService } from './services/posts.service.js';
 import { createRoomsService } from './services/rooms.service.js';
+import { createSocialService } from './services/social.service.js';
 import { createUsersService } from './services/users.service.js';
 
 export type BuildAppDeps = {
@@ -71,6 +73,7 @@ export async function buildApp({
   // service's projection rather than each growing their own copy of it.
   const postsService = createPostsService({ db });
   const feedService = createFeedService({ db, postsService });
+  const socialService = createSocialService({ db, postsService });
   const usersService = createUsersService({ db, postsService });
 
   await app.register(
@@ -80,6 +83,7 @@ export async function buildApp({
       roomsRoutes(api, { service: roomsService, guards });
       postsRoutes(api, { service: postsService, guards });
       feedRoutes(api, { service: feedService, guards });
+      socialRoutes(api, { service: socialService, guards });
       usersRoutes(api, { service: usersService, guards });
     },
     { prefix: '/api' },

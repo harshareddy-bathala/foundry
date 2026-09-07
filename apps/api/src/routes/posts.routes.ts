@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   createPostSchema,
+  forkPostSchema,
   teamInviteSchema,
   teamRespondSchema,
   updatePostSchema,
@@ -67,6 +68,21 @@ export function postsRoutes(
       return reply.send({ post: await service.transition(id, sub(request), action) });
     });
   }
+
+  // FR-LINEAGE-01. Students only — forking authors a post, and faculty and
+  // alumni never author posts (SRS §3.2).
+  app.post('/posts/:id/fork', studentOnly, async (request, reply) => {
+    const { id } = postIdParamsSchema.parse(request.params);
+    const post = await service.forkPost(id, sub(request), forkPostSchema.parse(request.body));
+    return reply.status(201).send({ post });
+  });
+
+  // FR-LINEAGE-04. Readable by anyone who can read the post itself, which is
+  // the check the service makes before it walks anything.
+  app.get('/posts/:slugOrId/lineage', anyUser, async (request, reply) => {
+    const { slugOrId } = slugOrIdParamsSchema.parse(request.params);
+    return reply.send({ lineage: await service.getLineage(slugOrId, sub(request)) });
+  });
 
   // FR-POST-08: informational, author-only, and only meaningful on a draft.
   app.get('/posts/:id/readiness', studentOnly, async (request, reply) => {

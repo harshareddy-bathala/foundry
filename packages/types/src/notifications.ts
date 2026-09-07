@@ -14,6 +14,11 @@ export const NOTIFICATION_KINDS = [
   'team_invite',
   'team_invite_accepted',
   'post_published',
+  // Social & lineage (Phase 2, FR-NOTIF-01)
+  'post_forked',
+  'post_comment',
+  'post_comment_reply',
+  'post_upvote_milestone',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -29,6 +34,12 @@ export type NotificationDto = {
     postId?: string;
     postSlug?: string;
     postTitle?: string;
+    /** The fork a `post_forked` notification is about — its own page to open. */
+    forkId?: string;
+    /** Deep-links a comment notification to the thread it belongs to. */
+    commentId?: string;
+    /** Which rung of 10 / 50 / 100 a `post_upvote_milestone` announces. */
+    milestone?: number;
   };
   readAt: string | null;
   createdAt: string;

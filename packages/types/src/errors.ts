@@ -32,6 +32,11 @@ export const ERROR_CODES = [
   'ALREADY_ON_TEAM',
   'TEAM_INVITE_NOT_PENDING',
   'FEED_MODE_UNAVAILABLE',
+  // Lineage & social (Phase 2)
+  'POST_NOT_FORKABLE',
+  'CANNOT_FORK_OWN_POST',
+  'COMMENT_NESTING_TOO_DEEP',
+  'NOT_COMMENT_DELETABLE',
 ] as const;
 
 export type AppErrorCode = (typeof ERROR_CODES)[number];

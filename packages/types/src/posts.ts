@@ -156,8 +156,14 @@ export type PostCardDto = {
   githubUrl: string | null;
   upvoteCount: number;
   commentCount: number;
-  /** Phase 2 maintains this; the card draws it now so its shape does not change later. */
   forkCount: number;
+  /**
+   * The viewer's own state, resolved server-side in one query per feed page.
+   * A card cannot work this out for itself, and a client that fetches it per
+   * card turns one feed request into forty-one.
+   */
+  viewerHasUpvoted: boolean;
+  viewerHasSaved: boolean;
   /** ISO, null while the post has never been published. */
   publishedAt: string | null;
   createdAt: string;
@@ -175,12 +181,17 @@ export type ReadinessDto = {
   hasTeamMember: boolean;
 };
 
-/** The direct parent, for FR-POST-10's "Part of Lineage" block. Phase 2 fills it. */
+/** The direct parent, for FR-POST-10's "Part of Lineage" block (FR-LINEAGE-07). */
 export type PostParentDto = {
   id: string;
   slug: string;
   title: string;
   authorName: string;
+  /**
+   * Carried so the attribution line can say when a fork crossed departments —
+   * FR-LINEAGE-06 treats that as a thing worth noticing, not an anomaly.
+   */
+  department: string;
 };
 
 export type PostDetailDto = PostCardDto & {

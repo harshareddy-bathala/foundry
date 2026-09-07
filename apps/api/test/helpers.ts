@@ -70,7 +70,10 @@ export type TestContext = {
   env: Env;
   mailer: ReturnType<typeof createFakeMailer>;
   roomServer: ReturnType<typeof createFakeRoomServer>;
-  seedUser: (role?: Role, overrides?: { verified?: boolean }) => Promise<{ id: string; email: string; token: string }>;
+  seedUser: (
+    role?: Role,
+    overrides?: { verified?: boolean; department?: string; semester?: number },
+  ) => Promise<{ id: string; email: string; token: string }>;
   resetDb: () => Promise<void>;
   close: () => Promise<void>;
 };
@@ -105,6 +108,10 @@ export async function buildTestApp(): Promise<TestContext> {
           passwordHash: await hashPassword('correct-horse-battery'),
           name: `Test ${role} ${seedCounter}`,
           role,
+          // The ranked feed modes read both of these off the viewer, so a test
+          // that never sets them can only ever exercise the un-personalised path.
+          department: overrides.department ?? null,
+          semester: overrides.semester ?? null,
           emailVerifiedAt: (overrides.verified ?? true) ? new Date() : null,
         })
         .returning();
@@ -113,7 +120,7 @@ export async function buildTestApp(): Promise<TestContext> {
     },
     async resetDb() {
       await db.execute(
-        sql`TRUNCATE TABLE users, refresh_tokens, email_tokens, posts, team_members, notifications RESTART IDENTITY CASCADE`,
+        sql`TRUNCATE TABLE users, refresh_tokens, email_tokens, posts, team_members, upvotes, saves, comments, notifications RESTART IDENTITY CASCADE`,
       );
     },
     async close() {

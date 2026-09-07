@@ -1,5 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bell, DoorOpen, GitFork, LogOut, Send, Trash2, UserPlus, Users } from 'lucide-react';
+import {
+  ArrowBigUp,
+  Bell,
+  Crown,
+  DoorOpen,
+  GitFork,
+  LogOut,
+  MessageSquare,
+  Reply,
+  Send,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
@@ -30,6 +43,15 @@ const NOTIFICATION_TEXT: Record<NotificationDto['kind'], (n: NotificationDto) =>
   team_invite_accepted: (n) =>
     `${n.payload.actorName ?? 'Someone'} joined ${n.payload.postTitle ?? 'your project'}`,
   post_published: (n) => `${n.payload.postTitle ?? 'A project'} you are on was published`,
+  post_forked: (n) =>
+    `${n.payload.actorName ?? 'Someone'} forked ${n.payload.postTitle ?? 'your project'}`,
+  post_comment: (n) =>
+    `${n.payload.actorName ?? 'Someone'} commented on ${n.payload.postTitle ?? 'your project'}`,
+  post_comment_reply: (n) =>
+    `${n.payload.actorName ?? 'Someone'} replied to your comment on ${n.payload.postTitle ?? 'a project'}`,
+  // The number is the news here, so it leads.
+  post_upvote_milestone: (n) =>
+    `${n.payload.postTitle ?? 'Your project'} reached ${n.payload.milestone ?? 'a milestone'} upvotes`,
 };
 
 /**
@@ -46,10 +68,16 @@ const NOTIFICATION_ICON: Record<
   room_invite_accepted: { icon: <Users size={14} aria-hidden />, tone: 'success' },
   room_member_removed: { icon: <LogOut size={14} aria-hidden />, tone: 'danger' },
   room_deleted: { icon: <Trash2 size={14} aria-hidden />, tone: 'danger' },
-  room_ownership_transferred: { icon: <GitFork size={14} aria-hidden />, tone: 'accent' },
+  // Crown, not the fork glyph it used to borrow: a fork is now a real thing
+  // that happens to a post, and two kinds sharing an icon undoes the point.
+  room_ownership_transferred: { icon: <Crown size={14} aria-hidden />, tone: 'accent' },
   team_invite: { icon: <UserPlus size={14} aria-hidden />, tone: 'accent' },
   team_invite_accepted: { icon: <Users size={14} aria-hidden />, tone: 'success' },
   post_published: { icon: <Send size={14} aria-hidden />, tone: 'success' },
+  post_forked: { icon: <GitFork size={14} aria-hidden />, tone: 'accent' },
+  post_comment: { icon: <MessageSquare size={14} aria-hidden />, tone: 'accent' },
+  post_comment_reply: { icon: <Reply size={14} aria-hidden />, tone: 'accent' },
+  post_upvote_milestone: { icon: <ArrowBigUp size={14} aria-hidden />, tone: 'success' },
 };
 
 const ICON_TONE = {

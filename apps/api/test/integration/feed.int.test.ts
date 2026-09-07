@@ -151,11 +151,121 @@ describe.skipIf(!hasTestDb)('feed', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('says plainly that ranked modes are not built yet', async () => {
-    const student = await ctx.seedUser('student');
-    const res = await get(student.token, '/api/feed?mode=trending');
-    expect(res.statusCode).toBe(409);
-    expect(res.json().error.code).toBe('FEED_MODE_UNAVAILABLE');
+  // -------------------------------------------------------------------------
+  // The four ranked modes (FR-FEED-01/02)
+  // -------------------------------------------------------------------------
+
+  /** Publishes a post in a given department, optionally upvoted `votes` times. */
+  const seedRanked = async (
+    token: string,
+    title: string,
+    department: string,
+    votes = 0,
+  ): Promise<PostDetailDto> => {
+    const res = await post(token, '/api/posts', {
+      title,
+      description: BODY,
+      projectType: 'mini',
+      department,
+      semesterBuilt: 4,
+    });
+    const created = (res.json() as { post: PostDetailDto }).post;
+    await post(token, `/api/posts/${created.id}/publish`);
+    for (let i = 0; i < votes; i += 1) {
+      const voter = await ctx.seedUser('student');
+      await post(voter.token, `/api/posts/${created.id}/upvote`);
+    }
+    return created;
+  };
+
+  it('shows only your own department in department mode', async () => {
+    const author = await ctx.seedUser('student', { department: 'Computer Science' });
+    await seedRanked(author.token, 'Mine', 'Computer Science');
+    await seedRanked(author.token, 'Theirs', 'Mechatronics');
+
+    const feed = (await get(author.token, '/api/feed?mode=department')).json() as FeedResponse;
+    expect(feed.items.map((p) => p.title)).toEqual(['Mine']);
+  });
+
+  it('says why department mode is empty when the profile has no department', async () => {
+    const author = await ctx.seedUser('student');
+    await seedRanked(author.token, 'Something', 'Computer Science');
+
+    const feed = (await get(author.token, '/api/feed?mode=department')).json() as FeedResponse;
+    // Empty because the question could not be asked, which is not the same
+    // thing as "no projects" — and only the server knows which happened.
+    expect(feed.items).toEqual([]);
+    expect(feed.needsProfile).toBe('department');
+  });
+
+  it('excludes your own department in discover, and ranks by upvote velocity', async () => {
+    const viewer = await ctx.seedUser('student', { department: 'Computer Science' });
+    const author = await ctx.seedUser('student');
+    await seedRanked(author.token, 'Home Turf', 'Computer Science', 5);
+    await seedRanked(author.token, 'Quiet Neighbour', 'Mechatronics', 1);
+    await seedRanked(author.token, 'Busy Neighbour', 'Mechatronics', 4);
+
+    const feed = (await get(viewer.token, '/api/feed?mode=discover')).json() as FeedResponse;
+    expect(feed.items.map((p) => p.title)).toEqual(['Busy Neighbour', 'Quiet Neighbour']);
+  });
+
+  it('trends on upvotes in the window, not on everything ever published', async () => {
+    const viewer = await ctx.seedUser('student', { department: 'Computer Science' });
+    const author = await ctx.seedUser('student');
+    await seedRanked(author.token, 'Nobody Voted', 'Computer Science', 0);
+    await seedRanked(author.token, 'One Vote', 'Computer Science', 1);
+    await seedRanked(author.token, 'Three Votes', 'Computer Science', 3);
+
+    const feed = (await get(viewer.token, '/api/feed?mode=trending')).json() as FeedResponse;
+    // A trending tab full of zero-score posts is Latest with a different name.
+    expect(feed.items.map((p) => p.title)).toEqual(['Three Votes', 'One Vote']);
+  });
+
+  it('puts your own department above a stranger department in for-you', async () => {
+    const viewer = await ctx.seedUser('student', { department: 'Computer Science', semester: 4 });
+    const author = await ctx.seedUser('student');
+    // The popular one is in another department; the quiet one is at home. The
+    // department weight is meant to outrank a handful of upvotes.
+    await seedRanked(author.token, 'Popular Elsewhere', 'Mechatronics', 3);
+    await seedRanked(author.token, 'Quiet At Home', 'Computer Science', 0);
+
+    const feed = (await get(viewer.token, '/api/feed?mode=for-you')).json() as FeedResponse;
+    expect(feed.items[0]?.title).toBe('Quiet At Home');
+    expect(feed.items).toHaveLength(2);
+  });
+
+  it('pages a ranked feed without repeating or skipping a post', async () => {
+    const viewer = await ctx.seedUser('student', { department: 'Computer Science', semester: 4 });
+    const author = await ctx.seedUser('student');
+    for (let i = 0; i < 7; i += 1) {
+      await seedRanked(author.token, `Ranked Project ${i}`, 'Computer Science', i % 3);
+    }
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 5; page += 1) {
+      const url = `/api/feed?mode=for-you&limit=3${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+      const body = (await get(viewer.token, url)).json() as FeedResponse;
+      seen.push(...body.items.map((p) => p.id));
+      cursor = body.nextCursor;
+      if (!cursor) break;
+    }
+
+    expect(seen).toHaveLength(7);
+    expect(new Set(seen).size).toBe(7);
+  });
+
+  it('carries filters into a ranked mode rather than dropping them', async () => {
+    const viewer = await ctx.seedUser('student', { department: 'Computer Science', semester: 4 });
+    const author = await ctx.seedUser('student');
+    await seedRanked(author.token, 'Weekend One', 'Computer Science', 2);
+    const mini = await seedRanked(author.token, 'Mini One', 'Computer Science', 5);
+
+    const feed = (await get(
+      viewer.token,
+      '/api/feed?mode=for-you&projectType=mini&q=Mini',
+    )).json() as FeedResponse;
+    expect(feed.items.map((p) => p.id)).toEqual([mini.id]);
   });
 
   it('is readable by alumni and faculty, who cannot post to it', async () => {
