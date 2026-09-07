@@ -81,9 +81,10 @@
 Indexes: `(status, published_at desc)`, `(author_id)`, `(department)`, `(parent_post_id)`, GIN on `tech_stack`.
 
 The composite index is on `published_at`, not `created_at`, because that is the feed's only ordering.
-`parent_post_id`, `fork_rationale`, `fork_count`, `upvote_count` and `comment_count` exist as columns
-from migration `0007` but nothing writes them yet — lineage and social are Phase 2. They were created
-early so `posts` needs one migration rather than three.
+`parent_post_id`, `fork_rationale`, `fork_count`, `upvote_count` and `comment_count` were created
+empty by migration `0007` so `posts` needed one migration rather than three; Phase 2 fills all five.
+Each counter is maintained in the same transaction as the row it counts — the feed sorts and pages on
+them, and a `COUNT(*)` per card is 20 correlated subqueries per feed page.
 
 ### post_embeddings
 | Column | Type | Notes |
@@ -115,14 +116,36 @@ Index: HNSW `vector_cosine_ops` (small dataset — ivfflat unnecessary at colleg
 ### rubrics
 id, name, faculty_id FK → users, criteria jsonb `[{name, description, max_points}]`, is_global boolean, assignment_id FK nullable, created_at / updated_at. Default system rubric seeded (5 × 20 pts, SRS §11.2).
 
-### comments
-id, post_id FK cascade, author_id FK, parent_comment_id FK (self, nullable — **one level only**, enforced in service: reject if parent already has a parent), body (Markdown), created_at.
+### comments — *built, migration `0008`*
+| Column | Type | Notes |
+|--------|------|-------|
+| id | uuid PK | |
+| post_id | uuid FK → posts `ON DELETE CASCADE` | |
+| author_id | uuid FK → users `ON DELETE CASCADE` | a comment is not a unit of record, unlike a post, whose author FK is RESTRICT |
+| parent_comment_id | uuid FK → comments (self), nullable | NULL = a root comment. **One level only** — the service rejects a reply whose parent already has a parent, because no FK can express "this target's own FK must be null" |
+| body | text | Markdown, rendered by the same component as a post description |
+| created_at / updated_at | timestamptz | |
 
-### upvotes
-id, post_id FK cascade, user_id FK cascade, created_at. `UNIQUE(post_id, user_id)`. Same table pattern for **idea_upvotes** `UNIQUE(idea_id, user_id)`.
+Indexes: `(post_id, created_at)` — the thread as the detail page reads it — plus `(parent_comment_id)` and `(author_id)`.
 
-### saves
-id, post_id FK cascade, user_id FK cascade, created_at. `UNIQUE(post_id, user_id)`.
+**Deletes are real deletes, not tombstones.** A `[deleted]` placeholder row is one that every count,
+filter and page boundary then has to remember to exclude, and the plain reading of FR-SOCIAL-04 is
+that the comment is gone. Replies cascade with their parent, so the UI states how many will go before
+asking. `posts.comment_count` is decremented by the whole subtree in the same transaction.
+
+### upvotes — *built, migration `0008`*
+id, post_id FK cascade, user_id FK cascade, created_at. `UNIQUE(post_id, user_id)` — FR-SOCIAL-01's
+"exactly once" is held by the database, not by a read-then-write that two taps in flight can both
+pass. The toggle is an insert or a delete, never an UPDATE, so "did I upvote this" is a row's
+existence rather than a flag that can disagree with the counter. Extra indexes: `(post_id, created_at)`
+for Trending's 7-day window, `(user_id)` for "which of these 20 cards have I upvoted", answered once
+per feed page rather than once per card. Same table pattern for **idea_upvotes** `UNIQUE(idea_id, user_id)`.
+
+### saves — *built, migration `0008`*
+id, post_id FK cascade, user_id FK cascade, created_at. `UNIQUE(post_id, user_id)`, plus
+`(user_id, created_at desc)` for the Saved tab. A separate table from `upvotes` on purpose: a save is
+private and moves no counter, an upvote is public and moves one. Behind a shared `kind` column every
+read would have to filter for the difference.
 
 ### follows
 id, follower_id FK, following_id FK, created_at. `UNIQUE(follower_id, following_id)`, `CHECK (follower_id <> following_id)`.

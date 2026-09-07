@@ -209,6 +209,105 @@ export type NewPostRow = typeof posts.$inferInsert;
 export type TeamMemberRow = typeof teamMembers.$inferSelect;
 
 // ---------------------------------------------------------------------------
+// Social (Phase 2) — upvotes, saves and comments
+// ---------------------------------------------------------------------------
+
+// FR-SOCIAL-01. One row per person per post; the toggle is an insert or a
+// delete, never an UPDATE, so "did I upvote this" is a row's existence rather
+// than a flag that can disagree with the counter.
+//
+// `posts.upvote_count` is denormalised and maintained in the same transaction
+// as the row. The counter is what the feed sorts and pages on, and a COUNT(*)
+// per card is 20 subqueries per feed page.
+export const upvotes = pgTable(
+  'upvotes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    postId: uuid('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // The exactly-once rule of FR-SOCIAL-01, held by the database rather than
+    // by a read-then-write in the service: two taps in flight at once cannot
+    // both insert.
+    uniqueIndex('upvotes_post_user_idx').on(t.postId, t.userId),
+    // Trending counts upvotes inside a 7-day window (FR-FEED-02), which reads
+    // this table by post and date rather than by post alone.
+    index('upvotes_post_created_idx').on(t.postId, t.createdAt),
+    // "Which of these 20 cards have I upvoted" — one query per feed page.
+    index('upvotes_user_idx').on(t.userId),
+  ],
+);
+
+// FR-SOCIAL-05. Same shape as upvotes and deliberately a separate table: a save
+// is private (nobody is told, no counter moves) and an upvote is public. Merging
+// them behind a `kind` column would make every read filter for the difference.
+export const saves = pgTable(
+  'saves',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    postId: uuid('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('saves_post_user_idx').on(t.postId, t.userId),
+    // The Saved tab: this person's saves, most recent first.
+    index('saves_user_created_idx').on(t.userId, t.createdAt.desc()),
+  ],
+);
+
+// FR-SOCIAL-02/03. Markdown body, rendered by the same component as a post
+// description. Exactly one level of nesting: a reply's parent must itself be a
+// root comment, which the service enforces because the database cannot express
+// "this FK's target must have a null FK".
+//
+// Deletes are real deletes, not tombstones. A "[deleted]" placeholder is a row
+// that every count, filter and page boundary then has to remember to exclude —
+// and the honest reading of "may delete their own comments" (FR-SOCIAL-04) is
+// that the comment is gone. Replies go with their parent by cascade, so the UI
+// says how many before asking.
+export const comments = pgTable(
+  'comments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    postId: uuid('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    authorId: uuid('author_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    // NULL = a root comment. Cascade, so deleting a thread's head takes its
+    // replies rather than orphaning them into a second root.
+    parentCommentId: uuid('parent_comment_id').references((): AnyPgColumn => comments.id, {
+      onDelete: 'cascade',
+    }),
+    body: text('body').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // The thread as the detail page reads it: one post, oldest first.
+    index('comments_post_created_idx').on(t.postId, t.createdAt),
+    index('comments_parent_idx').on(t.parentCommentId),
+    index('comments_author_idx').on(t.authorId),
+  ],
+);
+
+export type UpvoteRow = typeof upvotes.$inferSelect;
+export type SaveRow = typeof saves.$inferSelect;
+export type CommentRow = typeof comments.$inferSelect;
+
+// ---------------------------------------------------------------------------
 // Rooms multi-map world (rooms build plan Phase 4)
 // ---------------------------------------------------------------------------
 
@@ -362,7 +461,12 @@ export type NotificationKind =
   // reason `kind` is text rather than an enum.
   | 'team_invite'
   | 'team_invite_accepted'
-  | 'post_published';
+  | 'post_published'
+  // Phase 2 (FR-NOTIF-01). Still no migration: `kind` is text.
+  | 'post_forked'
+  | 'post_comment'
+  | 'post_comment_reply'
+  | 'post_upvote_milestone';
 
 export const notifications = pgTable(
   'notifications',

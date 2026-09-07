@@ -57,6 +57,13 @@
       "when": 1788672101773,
       "tag": "0007_shallow_spyke",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1788780191672,
+      "tag": "0008_known_grim_reaper",
+      "breakpoints": true
     }
   ]
 }
