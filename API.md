@@ -81,8 +81,9 @@ a post is 403 `NOT_POST_AUTHOR`. The transition table in `posts.service.ts` is t
 |---|---|---|---|
 | GET `/feed?mode=latest&cursor=&limit=` | ✱ | built | Publicly visible posts — `published`, `submitted` and `graded`, because submitting for grading must not make a project vanish from the archive — `ORDER BY published_at DESC, id DESC`, 20/page (FR-FEED-04) |
 | GET `/feed?mode=for-you\|department\|discover\|trending` | ✱ | not built | 409 `FEED_MODE_UNAVAILABLE` — the enum accepts all five modes so Phase 2 widens a value, not a shape |
-| Filters: `department, projectType, techStack, domain, semester, batchYear` | ✱ | not built | Phase 2, with the ranked modes |
-| GET `/feed/seniors` | S | not built | FR-FEED-05, Phase 2 |
+| Filters: `department, projectType, domain, semester, tech, q` | ✱ | built | Compose with the cursor rather than replacing it, so a narrowed feed still pages by keyset. `tech` is repeatable (`?tech=React&tech=Python`) and matches by **overlap**, which is what a reader means by picking two. `q` is a substring match over title and description with `%`/`_` escaped — not semantic search, and it does not pretend to be |
+| GET `/feed/facets` | ✱ | built | The filter bar's vocabulary, counted off the archive rather than read off the enums: `{ departments, projectTypes, domains, semesters, tech, total }`. Offering a filter that returns nothing is a filter that can only disappoint, so a value with no posts behind it is never listed. Domain groups a null bucket in SQL; that bucket is dropped rather than offered |
+| `batchYear` filter · GET `/feed/seniors` | S | not built | FR-FEED-05 needs batch-year ranking — Phase 2 |
 
 **The cursor is keyset, not OFFSET.** It is a base64url `publishedAt|id` pair, and the query asks for
 `published_at < c.publishedAt OR (published_at = c.publishedAt AND id < c.id)`. OFFSET paging over a

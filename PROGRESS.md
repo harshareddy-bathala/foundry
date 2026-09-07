@@ -2,7 +2,7 @@
 
 > Living status tracker. Update in the same PR as the work. `ROADMAP.md` is the plan; this is reality. AI assistants: read this to know what exists before writing code that depends on it.
 
-**Last updated:** 2026-09-06
+**Last updated:** 2026-09-07
 
 ## Current State
 
@@ -84,6 +84,48 @@ than spinners; empty states that carry the action that resolves them; and a
 would have silently restyled a feature nobody asked to change. A **theme toggle**
 landed with it, in a new avatar menu: the light palette shipped in Phase 0 and
 nothing in the app could reach it, so half the design system was dead code.
+
+**The screens the prototype actually describes (2026-09-07).** The entry above
+changed tokens and reported the design system "adopted"; screenshots of the
+running app next to the prototype said otherwise, because a palette is not a
+layout. The prototype's own CSS had never been rendered — the captures are MHTML
+and their stylesheet links are `cid:` references, so every earlier reading of
+"the design" was a reading of unstyled markup. Rewiring those links to the
+extracted CSS and screenshotting the result is what exposed the gap, and the gap
+was structural: the post card leads with its **author**, not its title; the
+detail page orders cover → title → author → tags → actions → body → lineage;
+the profile carries three stat tiles and a skills panel; the editor is a
+title-as-heading with a live preview beside it.
+
+*The feed filters are server-side work, not decoration.* `GET /feed` takes
+department, project type, domain, semester, a repeatable `tech` and a `q`
+substring, all composed **with** the keyset cursor rather than replacing it, so
+a narrowed feed still pages correctly. `GET /feed/facets` counts the vocabulary
+off the archive, which is what makes it impossible for the bar to offer a value
+that returns nothing. Filters live in the URL, so a filtered feed is a link.
+
+*Markdown renders.* `react-markdown` + `remark-gfm` build React elements rather
+than HTML strings, so there is no `dangerouslySetInnerHTML` anywhere in the app
+and no sanitiser to keep correct. This closes the "not rendered" deviation
+below: the prototype's editor previews Markdown live, and a preview that shows
+raw asterisks is a preview that lies.
+
+*What is deliberately still empty.* The ranked feed tabs render **disabled**
+rather than hidden, the card's counters read the real zeros in the database, and
+comments say "arrives with Phase 2". Fabricating any of it would have made the
+screenshots match the prototype and the product a lie.
+
+**Notifications, titles and a 404 (2026-09-07).** Three things found by using
+the app rather than reading it. The notification panel rendered "Nothing new."
+while its request was still in flight — the exact bug `states.tsx` exists to
+prevent — and had no icons, so a column of similar sentences had to be read one
+line at a time; it now carries a header with the unread count, a tinted icon per
+kind, an unread dot, and loading and failed states. Every page was titled
+"Retry", so four open tabs were four identical entries; each route now sets
+`<page> · Retry`, and the hook leaves the title alone while a query is pending
+rather than flashing the site name between two real ones. A mistyped URL hit
+React Router's own "Unexpected Application Error" with no way back; there is a
+404 inside the shell now, so a wrong turn keeps the nav.
 
 **Rooms R8 — AV, run for the first time (2026-07-28).** The line above this
 entry said "AV has never run" for three weeks. It does now.
@@ -264,11 +306,13 @@ place to put the bytes and a URL to serve them from — all three of which are t
 droplet, which is not provisioned. The column is the same either way, so switching
 to uploads later is a route and a form field, not a migration.
 
-**Markdown in post descriptions is not rendered (2026-09-06).** FR-POST-03 is a P2
-requirement. The description is stored as written and rendered as pre-wrapped text
-with URLs linkified. Rendering it properly means a Markdown parser and a sanitiser
-— two new production dependencies for a P2 nicety — so it waits until something
-else needs them.
+**~~Markdown in post descriptions is not rendered~~ — closed 2026-09-07.** It
+renders. The deviation was recorded because rendering meant "a Markdown parser
+and a sanitiser", and the second half turned out to be false: `react-markdown`
+builds React elements rather than HTML strings, so nothing is ever assigned to
+`innerHTML` and there is no sanitiser to keep correct. One production
+dependency, and the prototype's live-preview editor stops lying about what it
+will publish. FR-POST-03 is therefore met, ahead of its P2 slot.
 
 **Rooms Phase 6's fourth panel is live presence, not a sessions-backed activity log (2026-07-25).** The rooms build plan asks for an "Activity log" backed by a `room_sessions(joined_at, left_at)` table plus a background job closing stale rows. That contradicts `retry_srs.md` line 301 — "No session timestamps or attendance history are kept" — and CLAUDE.md's room rules. The SRS's actual requirements here, FR-ROOM-07/08, describe *live presence*: who currently holds a connection to the room. Built accordingly: a presence panel (member roster + "Active now" from live actors + a visitors section), no sessions table, no closer job. This deviates from the **build plan** in order to comply with the **SRS**, which outranks it.
 
