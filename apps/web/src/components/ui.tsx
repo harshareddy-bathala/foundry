@@ -162,8 +162,13 @@ export function AuthLayout({ children, footer }: { children: ReactNode; footer?:
     <main className="flex min-h-screen flex-col items-center justify-center gap-7 bg-page px-4 py-9">
       <h1 className="font-display text-[26px] font-bold tracking-tight text-ink">Retry</h1>
       {children}
+      {/* A div, not a <p>: the verify screen's footer is a button, and a
+          block-level escape hatch inside a paragraph is a shape the browser
+          is entitled to reflow. */}
       {footer && (
-        <p className="max-w-[400px] text-center font-mono text-[11px] text-ink-muted">{footer}</p>
+        <div className="max-w-[400px] text-center font-mono text-[11px] text-ink-muted">
+          {footer}
+        </div>
       )}
     </main>
   );

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Bell } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Bell, DoorOpen, GitFork, LogOut, Send, Trash2, UserPlus, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
@@ -9,8 +9,8 @@ import type {
   TeamInvitesResponse,
 } from '@retry/types';
 import { api } from '../lib/api.js';
-import { cn } from '../lib/cn.js';
 import { formatWhen } from '../lib/when.js';
+import { SkeletonList } from './ui/states.js';
 
 // Notification bell (FR-ROOM-04). Two lists in one panel: invites you can act
 // on, and things that have already happened. Polling at a minute is plenty —
@@ -31,6 +31,43 @@ const NOTIFICATION_TEXT: Record<NotificationDto['kind'], (n: NotificationDto) =>
     `${n.payload.actorName ?? 'Someone'} joined ${n.payload.postTitle ?? 'your project'}`,
   post_published: (n) => `${n.payload.postTitle ?? 'A project'} you are on was published`,
 };
+
+/**
+ * An icon per kind, in a tinted circle — the design's anatomy, and it earns its
+ * pixels: a column of identical sentences is a column you read one line at a
+ * time, whereas "someone joined" and "something was deleted" are two shapes you
+ * can tell apart before reading either.
+ */
+const NOTIFICATION_ICON: Record<
+  NotificationDto['kind'],
+  { icon: ReactNode; tone: 'accent' | 'success' | 'danger' }
+> = {
+  room_invite: { icon: <DoorOpen size={14} aria-hidden />, tone: 'accent' },
+  room_invite_accepted: { icon: <Users size={14} aria-hidden />, tone: 'success' },
+  room_member_removed: { icon: <LogOut size={14} aria-hidden />, tone: 'danger' },
+  room_deleted: { icon: <Trash2 size={14} aria-hidden />, tone: 'danger' },
+  room_ownership_transferred: { icon: <GitFork size={14} aria-hidden />, tone: 'accent' },
+  team_invite: { icon: <UserPlus size={14} aria-hidden />, tone: 'accent' },
+  team_invite_accepted: { icon: <Users size={14} aria-hidden />, tone: 'success' },
+  post_published: { icon: <Send size={14} aria-hidden />, tone: 'success' },
+};
+
+const ICON_TONE = {
+  accent: 'bg-accent-tint text-accent',
+  success: 'bg-success-tint text-success',
+  danger: 'bg-danger-tint text-danger',
+} as const;
+
+function KindIcon({ kind }: { kind: NotificationDto['kind'] }) {
+  const spec = NOTIFICATION_ICON[kind];
+  return (
+    <span
+      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-pill ${ICON_TONE[spec.tone]}`}
+    >
+      {spec.icon}
+    </span>
+  );
+}
 
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
@@ -124,10 +161,8 @@ export function NotificationBell() {
       ),
   );
   // Invites are the actionable half, so they always count as wanting attention.
-  const badge =
-    pending.length +
-    pendingTeam.length +
-    notifications.filter((n) => n.readAt === null).length;
+  const unread = notifications.filter((n) => n.readAt === null).length;
+  const badge = pending.length + pendingTeam.length + unread;
 
   return (
     <div className="relative" ref={panelRef}>
@@ -146,103 +181,153 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-popover mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-panel border border-edge bg-surface shadow-lift">
-          {pending.length > 0 && (
-            <div className="border-b border-edge">
-              {pending.map((invite) => (
-                <div key={invite.id} className="flex flex-col gap-2 px-4 py-3">
-                  <p className="text-sm text-ink">
-                    <span className="font-medium">{invite.inviterName}</span> invited you to{' '}
-                    <span className="font-medium">{invite.roomName}</span>
-                  </p>
-                  <p className="font-mono text-[11px] text-ink-muted">
-                    {formatWhen(invite.createdAt)}
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={respond.isPending}
-                      onClick={() => respond.mutate({ id: invite.id, action: 'accept' })}
-                      className="press rounded-pill bg-accent px-3 py-1 font-display text-xs font-semibold text-accent-ink disabled:opacity-60"
-                    >
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      disabled={respond.isPending}
-                      onClick={() => respond.mutate({ id: invite.id, action: 'decline' })}
-                      className="press rounded-pill border border-edge px-3 py-1 text-xs text-ink-muted hover:text-ink"
-                    >
-                      Decline
-                    </button>
+        <div className="absolute right-0 z-popover mt-2 w-[min(23rem,calc(100vw-2rem))] overflow-hidden rounded-panel border border-edge bg-surface shadow-lift">
+          {/* Header, as the design has it: the count and the bulk action live
+              at the TOP. At the bottom "mark all read" is below whatever you
+              have just scrolled past, which is the one place you are not. */}
+          <div className="flex items-center gap-2 border-b border-edge px-4 py-2.5">
+            <h2 className="font-display text-[13.5px] font-semibold tracking-tight text-ink">
+              Notifications
+            </h2>
+            {unread > 0 && (
+              <span className="font-mono text-[10.5px] text-ink-muted">{unread} unread</span>
+            )}
+            {(feed.data?.unreadCount ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => markRead.mutate()}
+                disabled={markRead.isPending}
+                className="press ml-auto font-display text-[12px] font-medium text-accent hover:underline disabled:opacity-60"
+              >
+                Mark all as read
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-[26rem] overflow-y-auto">
+            {(invites.isPending || feed.isPending) && pending.length === 0 && notifications.length === 0 ? (
+              <div className="px-4 py-6">
+                <SkeletonList rows={3} />
+              </div>
+            ) : feed.isError ? (
+              <p className="px-4 py-6 text-center text-[13px] text-ink-muted">
+                Notifications didn&apos;t load.
+              </p>
+            ) : (
+              <>
+                {pending.map((invite) => (
+                  <ActionableRow
+                    key={invite.id}
+                    icon={<KindIcon kind="room_invite" />}
+                    when={invite.createdAt}
+                    pending={respond.isPending}
+                    onAccept={() => respond.mutate({ id: invite.id, action: 'accept' })}
+                    onDecline={() => respond.mutate({ id: invite.id, action: 'decline' })}
+                  >
+                    <span className="font-medium text-ink">{invite.inviterName}</span> invited you
+                    to <span className="font-medium text-ink">{invite.roomName}</span>
+                  </ActionableRow>
+                ))}
+
+                {pendingTeam.map((invite) => (
+                  <ActionableRow
+                    key={invite.id}
+                    icon={<KindIcon kind="team_invite" />}
+                    when={invite.createdAt}
+                    pending={respondTeam.isPending}
+                    onAccept={() => respondTeam.mutate({ id: invite.id, action: 'accept' })}
+                    onDecline={() => respondTeam.mutate({ id: invite.id, action: 'decline' })}
+                  >
+                    <span className="font-medium text-ink">{invite.inviterName}</span> added you to{' '}
+                    <span className="font-medium text-ink">{invite.postTitle}</span>
+                  </ActionableRow>
+                ))}
+
+                {notifications.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-start gap-2.5 border-b border-edge px-4 py-2.5 last:border-b-0"
+                  >
+                    <KindIcon kind={item.kind} />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] leading-snug text-ink-muted">
+                        {NOTIFICATION_TEXT[item.kind](item)}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[10.5px] text-ink-muted">
+                        {formatWhen(item.createdAt)}
+                      </p>
+                    </div>
+                    {/* A dot, not a tinted row: a filled background on half the
+                        list makes the list itself look like the alert. */}
+                    {item.readAt === null && (
+                      <span
+                        aria-label="unread"
+                        className="mt-2 h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
+                      />
+                    )}
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
 
-          {pendingTeam.length > 0 && (
-            <div className="border-b border-edge">
-              {pendingTeam.map((invite) => (
-                <div key={invite.id} className="flex flex-col gap-2 px-4 py-3">
-                  <p className="text-sm text-ink">
-                    <span className="font-medium">{invite.inviterName}</span> added you to{' '}
-                    <span className="font-medium">{invite.postTitle}</span>
+                {notifications.length === 0 && pending.length === 0 && pendingTeam.length === 0 && (
+                  <p className="px-4 py-8 text-center text-[13px] text-ink-muted">
+                    Nothing new. Invitations and project news land here.
                   </p>
-                  <p className="font-mono text-[11px] text-ink-muted">
-                    {formatWhen(invite.createdAt)}
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={respondTeam.isPending}
-                      onClick={() => respondTeam.mutate({ id: invite.id, action: 'accept' })}
-                      className="press rounded-pill bg-accent px-3 py-1 font-display text-xs font-semibold text-accent-ink disabled:opacity-60"
-                    >
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      disabled={respondTeam.isPending}
-                      onClick={() => respondTeam.mutate({ id: invite.id, action: 'decline' })}
-                      className="press rounded-pill border border-edge px-3 py-1 text-xs text-ink-muted hover:text-ink"
-                    >
-                      Decline
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {notifications.length === 0 && pending.length === 0 && pendingTeam.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-ink-muted">Nothing new.</p>
-          )}
-
-          {notifications.map((item) => (
-            <div
-              key={item.id}
-              className={cn(
-                'border-b border-edge px-4 py-2.5 last:border-b-0',
-                item.readAt === null && 'bg-accent-tint/40',
-              )}
-            >
-              <p className="text-sm text-ink">{NOTIFICATION_TEXT[item.kind](item)}</p>
-              <p className="font-mono text-[11px] text-ink-muted">{formatWhen(item.createdAt)}</p>
-            </div>
-          ))}
-
-          {(feed.data?.unreadCount ?? 0) > 0 && (
-            <button
-              type="button"
-              onClick={() => markRead.mutate()}
-              className="w-full border-t border-edge px-4 py-2 text-center font-mono text-[11px] uppercase text-ink-muted hover:text-ink"
-            >
-              Mark all read
-            </button>
-          )}
+                )}
+              </>
+            )}
+          </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * An invitation: a sentence, when it arrived, and the two answers.
+ *
+ * Accept and Decline are full controls rather than links, because this is the
+ * one place in the panel where a click changes something for somebody else.
+ */
+function ActionableRow({
+  icon,
+  when,
+  pending,
+  onAccept,
+  onDecline,
+  children,
+}: {
+  icon: ReactNode;
+  when: string;
+  pending: boolean;
+  onAccept: () => void;
+  onDecline: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-2.5 border-b border-edge px-4 py-3">
+      {icon}
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] leading-snug text-ink-muted">{children}</p>
+        <p className="mt-0.5 font-mono text-[10.5px] text-ink-muted">{formatWhen(when)}</p>
+        <div className="mt-2 flex gap-2">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={onAccept}
+            className="press h-7 rounded-pill bg-accent px-3 font-display text-[12px] font-semibold text-accent-ink disabled:opacity-60"
+          >
+            Accept
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={onDecline}
+            className="press h-7 rounded-pill border border-edge px-3 font-display text-[12px] font-medium text-ink-muted hover:text-ink disabled:opacity-60"
+          >
+            Decline
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

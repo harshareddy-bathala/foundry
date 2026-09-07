@@ -19,6 +19,7 @@ import { Button } from '../../components/ui/button.js';
 import { Markdown } from '../../components/ui/markdown.js';
 import { ErrorState, RouteFallback } from '../../components/ui/states.js';
 import { ApiError } from '../../lib/api.js';
+import { useDocumentTitle } from '../../lib/title.js';
 import { cn } from '../../lib/cn.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { postsApi, postKeys } from './api.js';
@@ -76,6 +77,8 @@ export default function PostEditorPage() {
 
   const [techStack, setTechStack] = useState<string[]>([]);
   const [techDraft, setTechDraft] = useState('');
+
+  useDocumentTitle(isEditing ? 'Edit project' : 'New project');
 
   useEffect(() => {
     const post = existing.data?.post;

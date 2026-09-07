@@ -12,6 +12,7 @@ import '@fontsource/ibm-plex-mono/500.css';
 import './styles/theme.css';
 import { applyTheme, readTheme } from './lib/theme.js';
 import { AppShell } from './components/AppShell.js';
+import { NotFoundPage } from './components/NotFoundPage.js';
 import { ErrorBoundary } from './components/ui/error-boundary.js';
 import { RouteFallback } from './components/ui/states.js';
 import { RequireAnon, RequireAuth } from './components/guards.js';
@@ -144,6 +145,9 @@ const router = createBrowserRouter([
       // Old links keep working; the world itself moved out of the shell.
       { path: 'rooms/live', element: <RedirectToWorld /> },
       { path: 'rooms/sandbox', element: <RedirectToWorld /> },
+      // Inside the shell on purpose: someone who mistyped a URL still has the
+      // nav, so the 404 is a wrong turn rather than a dead end.
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ]);

@@ -8,6 +8,7 @@ import { buttonClass } from '../../components/ui.js';
 import { EmptyState, ErrorState, SkeletonCards } from '../../components/ui/states.js';
 import { Tabs, type TabItem } from '../../components/ui/tabs.js';
 import { ApiError } from '../../lib/api.js';
+import { useDocumentTitle } from '../../lib/title.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { feedApi, postKeys } from '../posts/api.js';
 import { PostCard } from '../posts/PostCard.js';
@@ -94,6 +95,8 @@ export default function FeedPage() {
     },
     [mode, setParams],
   );
+
+  useDocumentTitle(filters.q ? `${filters.q} — search` : MODE_LABELS[mode]);
 
   const facets = useQuery({
     queryKey: postKeys.facets(),

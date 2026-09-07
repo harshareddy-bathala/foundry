@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/button.js';
 import { EmptyState, ErrorState, RouteFallback } from '../../components/ui/states.js';
 import { Tabs, type TabItem } from '../../components/ui/tabs.js';
 import { ApiError } from '../../lib/api.js';
+import { useDocumentTitle } from '../../lib/title.js';
 import { formatWhen } from '../../lib/when.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { postKeys, profileApi } from '../posts/api.js';
@@ -35,6 +36,8 @@ export default function ProfilePage() {
     queryFn: () => profileApi.get(userId),
     enabled: userId.length > 0,
   });
+
+  useDocumentTitle(query.data?.profile.name ?? (query.isError ? 'Profile not found' : null));
 
   // Hooks before the early returns: an empty profile still has to obey the
   // rules of hooks.

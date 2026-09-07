@@ -19,6 +19,7 @@ import { Markdown } from '../../components/ui/markdown.js';
 import { EmptyState, ErrorState, RouteFallback } from '../../components/ui/states.js';
 import { Tabs, type TabItem } from '../../components/ui/tabs.js';
 import { ApiError } from '../../lib/api.js';
+import { useDocumentTitle } from '../../lib/title.js';
 import { formatWhen } from '../../lib/when.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { postsApi, postKeys, type PostAction } from './api.js';
@@ -49,6 +50,9 @@ export default function PostDetailPage() {
     queryFn: () => postsApi.get(slug),
     enabled: slug.length > 0,
   });
+
+  // The project's own name, so a tab full of projects is legible.
+  useDocumentTitle(query.data?.post.title ?? (query.isError ? 'Project not found' : null));
 
   const act = useMutation({
     mutationFn: (action: PostAction) => postsApi.act(query.data?.post.id ?? '', action),

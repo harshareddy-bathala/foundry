@@ -3,7 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Retry</title>
+    <!-- Both, so a browser paints its own chrome to match whichever theme the
+         app resolves to rather than flashing the opposite one. -->
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15181c" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf8f4" />
+    <meta
+      name="description"
+      content="Retry — the project archive for NTTF NEC Bangalore. Post what you built, fork what came before, and leave a trail the next batch can follow."
+    />
+    <!-- The archive is a college-internal record; it is not for search engines. -->
+    <meta name="robots" content="noindex" />
+    <title>Retry — where student projects get a second author</title>
   </head>
   <body>
     <div id="root"></div>
