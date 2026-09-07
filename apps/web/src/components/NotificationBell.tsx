@@ -13,7 +13,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   InvitesResponse,
@@ -79,6 +79,35 @@ const NOTIFICATION_ICON: Record<
   post_comment_reply: { icon: <Reply size={14} aria-hidden />, tone: 'accent' },
   post_upvote_milestone: { icon: <ArrowBigUp size={14} aria-hidden />, tone: 'success' },
 };
+
+/**
+ * Where a notification takes you.
+ *
+ * Every kind here is *about* something with a page, and a line of news you
+ * cannot follow is a line that makes the reader go and find it themselves.
+ * `null` means the thing is gone — a deleted room has no page left — and that
+ * row stays plain text rather than becoming a link to a 404.
+ */
+function hrefFor(n: NotificationDto): string | null {
+  switch (n.kind) {
+    case 'room_invite':
+    case 'room_invite_accepted':
+    case 'room_ownership_transferred':
+      return n.payload.roomId ? `/rooms/${n.payload.roomId}` : null;
+    case 'room_member_removed':
+    case 'room_deleted':
+      return null;
+    // The interesting thing about being forked is the fork, not your own post.
+    // The detail route resolves an id as happily as a slug.
+    case 'post_forked':
+      return n.payload.forkId ? `/posts/${n.payload.forkId}` : null;
+    case 'post_comment':
+    case 'post_comment_reply':
+      return n.payload.postSlug ? `/posts/${n.payload.postSlug}#comments` : null;
+    default:
+      return n.payload.postSlug ? `/posts/${n.payload.postSlug}` : null;
+  }
+}
 
 const ICON_TONE = {
   accent: 'bg-accent-tint text-accent',
@@ -271,30 +300,46 @@ export function NotificationBell() {
                   </ActionableRow>
                 ))}
 
-                {notifications.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-start gap-2.5 border-b border-edge px-4 py-2.5 last:border-b-0"
-                  >
-                    <KindIcon kind={item.kind} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] leading-snug text-ink-muted">
-                        {NOTIFICATION_TEXT[item.kind](item)}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[10.5px] text-ink-muted">
-                        {formatWhen(item.createdAt)}
-                      </p>
+                {notifications.map((item) => {
+                  const href = hrefFor(item);
+                  const body = (
+                    <>
+                      <KindIcon kind={item.kind} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] leading-snug text-ink-muted">
+                          {NOTIFICATION_TEXT[item.kind](item)}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10.5px] text-ink-muted">
+                          {formatWhen(item.createdAt)}
+                        </p>
+                      </div>
+                      {/* A dot, not a tinted row: a filled background on half
+                          the list makes the list itself look like the alert. */}
+                      {item.readAt === null && (
+                        <span
+                          aria-label="unread"
+                          className="mt-2 h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
+                        />
+                      )}
+                    </>
+                  );
+                  const shared =
+                    'flex items-start gap-2.5 border-b border-edge px-4 py-2.5 last:border-b-0';
+                  return href ? (
+                    <Link
+                      key={item.id}
+                      to={href}
+                      onClick={() => setOpen(false)}
+                      className={`${shared} transition-colors hover:bg-well`}
+                    >
+                      {body}
+                    </Link>
+                  ) : (
+                    <div key={item.id} className={shared}>
+                      {body}
                     </div>
-                    {/* A dot, not a tinted row: a filled background on half the
-                        list makes the list itself look like the alert. */}
-                    {item.readAt === null && (
-                      <span
-                        aria-label="unread"
-                        className="mt-2 h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
-                      />
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
 
                 {notifications.length === 0 && pending.length === 0 && pendingTeam.length === 0 && (
                   <p className="px-4 py-8 text-center text-[13px] text-ink-muted">
