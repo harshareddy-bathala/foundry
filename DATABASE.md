@@ -82,7 +82,7 @@ Indexes: `(status, published_at desc)`, `(author_id)`, `(department)`, `(parent_
 
 The composite index is on `published_at`, not `created_at`, because that is the feed's only ordering.
 `parent_post_id`, `fork_rationale`, `fork_count`, `upvote_count` and `comment_count` were created
-empty by migration `0007` so `posts` needed one migration rather than three; Phase 2 fills all five.
+empty by migration `0007` so `posts` needed one migration rather than three; Phase 2 filled all five.
 Each counter is maintained in the same transaction as the row it counts — the feed sorts and pages on
 them, and a `COUNT(*)` per card is 20 correlated subqueries per feed page.
 
@@ -288,5 +288,7 @@ Not seeded yet, and listed here because the earlier version of this section prom
 
 - Default rubric (Code Quality / Documentation / Technical Complexity / Originality / Working Demo,
   20 pts each) — Phase 3, with `rubrics`
-- A 3-generation fork chain — Phase 2, with forking
+- A 3-generation fork chain — still not seeded. Forking shipped in Phase 2 and the demo seed was
+  deliberately left alone: a fork is two clicks in the running app, and a lineage that only exists
+  because a script wrote it teaches nobody how the flow feels
 - Demo rooms — the rooms track seeds its own

@@ -30,17 +30,17 @@ These are the highest-risk behaviors; each has a named test file:
 1. **Post state machine** (`posts.service.test.ts`) — every legal transition, every illegal transition rejected with 409, `frozen_demo_url` written exactly once on first submit and preserved through withdraw (FR-POST-05), edit-lock while submitted.
 2. **RBAC matrix** (`rbac.int.test.ts`) — table-driven: every protected route × every role → expected 200/403. A student must never reach faculty endpoints (NFR-SEC-05); alumni must not fork/claim/create posts; faculty must not create posts or access rooms.
 3. **Grading pipeline** (`grading.worker.int.test.ts`) — with repo / without repo (FR-GRADE-11), timeout → failure state + faculty notification, retry/backoff behavior, grade stays `pending` and invisible to students until approval, audit trail immutability after approval.
-4. **Lineage traversal** (`lineage.test.ts`) — ancestors + descendants with depth on a seeded 4-generation tree, fork immutability of `parent_post_id`, cycle impossibility.
-5. **Fork flow** — mandatory rationale ≥50 chars, prefill correctness, fork_count increments transactionally.
+4. **Lineage traversal** (`lineage.int.test.ts`, **built**) — ancestors + descendants with depth, fork immutability of `parent_post_id` (rejected by the update schema, so 400), unpublished relatives hidden from everyone but their author, and cycle safety. A cycle cannot be created through the API at all, so that test writes one directly into the database and asserts the depth cap holds: a recursive CTE meeting a cycle does not error, it exhausts the server.
+5. **Fork flow** (`lineage.int.test.ts`, **built**) — mandatory rationale ≥50 chars, prefill correctness (what is inherited *and* what deliberately is not), visibility checked before forkability so a stranger gets 404 rather than a 409 admitting the draft exists, and `fork_count` following the fork in and out of the public statuses.
 6. **Similarity flag** — seeded embeddings where similarity ≥0.85 sets the plagiarism flag.
 7. **Room protocol** (`room.ws.int.test.ts`) — ws client pair: membership rejection (4403), presence join/leave + 30s heartbeat timeout, kanban event round-trip persistence, proximity enter/leave at threshold boundaries (distances 5 vs 6), chat persistence.
-8. **One-level comment nesting** — reply-to-reply rejected.
+8. **One-level comment nesting** (`social.int.test.ts`, **built**) — reply-to-reply rejected with 409, plus the rest of the social surface: an upvote counted once however many times it is sent, `comment_count` in step with the thread through a cascading delete, `canDelete` per viewer, and a save that moves no counter and notifies nobody.
 9. **Idea claim race** — two concurrent claims → exactly one succeeds (409 for the loser).
 
 ## 4. E2E (Playwright) — critical journeys only
 
 1. Register → verify email (Mailpit in dev) → onboard → create post → publish → appears in Latest feed
-2. Fork a post with rationale → lineage shows parent/child
+2. Fork a post with rationale → lineage shows parent/child *(driven manually against the running stack for Phase 2; not yet a committed spec)*
 3. Submit for grading → (faked AI) → faculty approves → student sees grade badge + notification
 4. Create room → invite → accept → kanban card moves sync across two browser contexts
 5. Idea Hub: post idea → claim → publish linked post → idea shows Built

@@ -85,6 +85,64 @@ would have silently restyled a feature nobody asked to change. A **theme toggle*
 landed with it, in a new avatar menu: the light palette shipped in Phase 0 and
 nothing in the app could reach it, so half the design system was dead code.
 
+**Phase 2 — posts connect (2026-09-07).** Forking, lineage, upvotes, saves,
+comments and the four ranked feeds. The archive was a list of projects; it is
+now a graph of them.
+
+*A fork inherits what saves typing, not what would be a lie.* Title (suffixed,
+and truncated to stay inside the 80-character limit the editor enforces),
+project type, tech stack and domain carry over. The GitHub link, the demo link
+and the cover image do not — a new post pointing at someone else's repository
+is a mis-attribution the student never made. Neither does the description:
+copying a writeup under a new name is the exact thing an archive with lineage
+exists to prevent, so a fork opens with the student's own rationale and a
+`## What I changed` heading waiting to be filled.
+
+*Fork counts count visible forks.* Publish adds, unpublish and withdraw remove,
+delete removes. An abandoned draft fork never inflates anyone's number, and the
+count moves in the same transaction as the status it follows.
+
+*Upvote and save are set, not toggle.* Two idempotent endpoints rather than one
+that flips: a POST that times out and is retried would otherwise undo the
+upvote it was retrying, and the count would bounce for reasons nothing in the
+UI can explain. Exactly-once is a unique index, not a read-then-write, so two
+taps in flight cannot both insert.
+
+*Comment deletes are real deletes.* A `[deleted]` tombstone is a row every
+count, filter and page boundary then has to remember to exclude, and the plain
+reading of FR-SOCIAL-04 is that the comment is gone. Replies cascade with their
+parent and the UI says how many before asking. Faculty moderation reaches the
+service as a capability the route computes, never as a role the service reads
+(Hard Rule 6).
+
+*The ranked modes page on a keyset over the score.* `(score, published_at, id)`,
+with the instant the first page was ranked against carried in the cursor —
+otherwise a scroll that takes a minute re-scores every row between pages and a
+post appears twice. A test walks five pages of a For You feed and asserts seven
+posts arrive exactly once each.
+
+*Lineage is the codebase's first recursive CTE* (`packages/db/src/queries/lineage.ts`,
+Hard Rule 7's first exception). It uses `db.$client.query` with numbered `$1`
+placeholders rather than Drizzle's `sql` template, because CI greps that
+directory for template interpolation at all and a tripwire that cannot tell a
+safe placeholder from a spliced string is worth more than the convenience.
+Both walks are depth-capped: a cycle cannot arise through the API, but a
+recursive CTE that meets one does not error, it exhausts the server.
+
+*Verification.* 226 API tests (up from 146), 30 web, 112 room-server, 50 maps,
+12 protocol; lint, typecheck and build clean. Driven in a browser against the
+running stack: For You put the viewer's own department above a stranger's more
+popular project, an upvote survived being sent twice, a fork landed in the
+editor as a draft, the tree drew both generations, a comment rendered its
+Markdown, and the Saved tab showed what had been saved — checked in both themes
+and at 375px.
+
+*Two things the browser caught that the tests could not.* The fork's starting
+description opened with a `## Why I forked it` heading, and the card's excerpt
+strips Markdown, so every fork read "…by Priya Nair. Why I forked it I want to
+replace…" — the heading is gone. And the comment composer's `⌘↵` hint rendered
+as a box: those glyphs are Mac-only and IBM Plex Mono has no ⌘ on Linux.
+
 **The screens the prototype actually describes (2026-09-07).** The entry above
 changed tokens and reported the design system "adopted"; screenshots of the
 running app next to the prototype said otherwise, because a palette is not a
@@ -266,7 +324,7 @@ the code, there was simply nowhere to point it.
 | Docs & planning | CLAUDE.md, SRS, all context docs, skills, roadmap | ✅ Complete (2026-07-03) |
 | Phase 0 — Foundations (M1) | Scaffold, CI, auth, deploy skeleton | 🟡 In progress (code-complete locally 2026-07-06) |
 | Phase 1 — Posts & Profiles (M2) | Post CRUD, teams, profiles, Latest feed | 🟡 Code-complete locally (2026-09-06) — not deployed, so not "shipped" per `CONTRIBUTING.md` §7 |
-| Phase 2 — Lineage, Social & Feed (M3) | Fork, CTE traversal, social, ranked feeds | 🔲 Not started |
+| Phase 2 — Lineage, Social & Feed (M3) | Fork, CTE traversal, social, ranked feeds | 🟡 Code-complete locally (2026-09-07) — not deployed, so not "shipped" per `CONTRIBUTING.md` §7 |
 | Phase 3 — Grading Pipeline (M4–5) | Submit → AI → faculty approval → release | 🔲 Not started |
 | Phase 4 — Rooms: Workspace (M6–7) | WS server, context, blueprint, kanban, chat, journey | ✅ Shipped (2026-07-25, rooms track R4) |
 | Phase 5 — Rooms: Live Space (M8) | Phaser, proximity, **LiveKit**, tldraw | ✅ Shipped (2026-07-26, rooms R5); AV exercised locally 2026-07-28 (R8) — **VPS still unprovisioned** |
@@ -322,5 +380,28 @@ will publish. FR-POST-03 is therefore met, ahead of its P2 slot.
 workspace test run happens alongside browser drives on the same machine — its `until()` helpers use
 real timers with a 3 s budget. Seen once, not reproducible in isolation. Test stability belongs to
 R6's hardening pass; recorded here so nobody rediscovers it as a mystery.
+
+**Feed ranking is computed per request, not cached in Redis (2026-09-07).**
+FR-FEED-06 (P2) asks for scores recomputed every 15 minutes and cached. Measured
+against a synthetic archive of 5,000 posts and 85,000 upvotes — generous for a
+college of 4,000 students — one page of For You takes ~9 ms and Trending ~35 ms,
+each a single sort over one scan. A cache would buy that back at the price of a
+second source of truth, a job to keep it warm, and a fifteen-minute window in
+which an upvote visibly does nothing. `rankingExpression()` in
+`feed.service.ts` is the only thing a cache would have to replace when the
+numbers change; the measurement script is not committed, the numbers are here.
+
+**A fork's department defaults to the forker's, not the parent's (2026-09-07).**
+FR-LINEAGE-02 lists department among the fields prefilled from the parent. Doing
+that would put a Mechatronics student's fork in the Computer Science filter, and
+would make FR-LINEAGE-06 — cross-department forks, surfaced in interdepartmental
+discovery — unreachable by construction, since no fork would ever cross a
+department. The field stays editable either way, so this is a default, not a
+restriction. The parent's department is still shown, on the attribution line.
+
+**Lineage is served at `/posts/:id/lineage`, not `/lineage/:id` (2026-09-07).**
+It is a view of a post and is gated by that post's visibility, so it calls the
+same `loadVisiblePost` the detail route does. A separate top-level route would
+have needed its own copy of that rule, and a second copy is a copy that drifts.
 
 _Record any further scope change here with a link to the `DECISIONS.md` entry._

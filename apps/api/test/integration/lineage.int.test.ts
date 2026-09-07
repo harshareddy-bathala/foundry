@@ -1,4 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { posts as postsTable } from '@retry/db';
 import type { LineageDto, NotificationsResponse, PostDetailDto } from '@retry/types';
 import { buildTestApp, hasTestDb, type TestContext } from '../helpers.js';
 
@@ -209,6 +211,33 @@ describe.skipIf(!hasTestDb)('lineage', () => {
     expect(theirs.descendants).toHaveLength(1);
     expect(theirs.descendants[0]?.status).toBe('draft');
   });
+
+  it('survives a cycle the API cannot create but a database can hold', async () => {
+    const author = await ctx.seedUser('student');
+    const a = await seedPost(author.token, 'Cycle A');
+    const b = await seedPost(author.token, 'Cycle B');
+
+    // TESTING.md §3.1's "cycle impossibility". It is impossible through the
+    // API — a fork always creates a NEW row, and `parent_post_id` is not in the
+    // update schema — so the only way to prove the traversal is safe is to
+    // write one directly and watch the depth cap hold. Without it a recursive
+    // CTE meeting a cycle does not error: it runs until the server dies.
+    await ctx.db
+      .update(postsTable)
+      .set({ parentPostId: b.id })
+      .where(eq(postsTable.id, a.id));
+    await ctx.db
+      .update(postsTable)
+      .set({ parentPostId: a.id })
+      .where(eq(postsTable.id, b.id));
+
+    const res = await get(author.token, `/api/posts/${a.id}/lineage`);
+    expect(res.statusCode).toBe(200);
+    const lineage = (res.json() as { lineage: LineageDto }).lineage;
+    // Bounded, and bounded by the cap rather than by luck.
+    expect(lineage.ancestors.length).toBeLessThanOrEqual(50);
+    expect(lineage.descendants.length).toBeLessThanOrEqual(200);
+  }, 20_000);
 
   it('refuses to let an edit move a post to a different parent', async () => {
     const author = await ctx.seedUser('student');
